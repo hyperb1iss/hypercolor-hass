@@ -66,6 +66,33 @@ async def test_preview_camera_streams_from_the_daemon_only_when_looked_at(
     assert previews.running is False
 
 
+async def test_zone_light_follows_its_camera_through_the_registry(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    fake_daemon: FakeHypercolorDaemon,
+) -> None:
+    fake_daemon.zone_id = ZONE_ID
+    entry = await setup_entry(hass, port=fake_daemon.port)
+    entity_registry = er.async_get(hass)
+    camera_id = entity_registry.async_get_entity_id(
+        "camera", DOMAIN, f"srv_e2e:zone:{ZONE_ID}:preview"
+    )
+    assert camera_id is not None
+
+    entity_registry.async_update_entity(camera_id, new_entity_id="camera.studio_live")
+    await hass.async_block_till_done()
+
+    zone = first_state(hass, "light", lambda state: state.attributes.get("zone_id") == ZONE_ID)
+    assert zone.attributes["preview_entity"] == "camera.studio_live"
+
+    entity_registry.async_remove("camera.studio_live")
+    await hass.async_block_till_done()
+
+    zone = first_state(hass, "light", lambda state: state.attributes.get("zone_id") == ZONE_ID)
+    assert zone.attributes["preview_entity"] is None
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
 async def test_zone_light_has_no_preview_once_its_camera_is_disabled(
     hass: HomeAssistant,
     enable_custom_integrations: None,

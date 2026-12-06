@@ -11,7 +11,7 @@ from homeassistant.components.light import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -224,6 +224,26 @@ class HypercolorZoneLight(HypercolorEntity, LightEntity):
         self._attr_device_info = hub_device_info(runtime, entry.data)
         self._attr_supported_color_modes = {ColorMode.BRIGHTNESS}
         self._attr_unique_id = f"{runtime.server.instance_id}:zone:{zone_id}"
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self.hass.bus.async_listen(
+                er.EVENT_ENTITY_REGISTRY_UPDATED,
+                self._camera_registry_updated,
+            )
+        )
+
+    @callback
+    def _camera_registry_updated(self, event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        """Keep preview_entity true as cameras are registered, renamed or disabled.
+
+        The preview camera is set up beside this light, in no fixed order,
+        and its entity id is the registry's to assign and the user's to
+        change.
+        """
+        if event.data["entity_id"].startswith(f"{Platform.CAMERA}."):
+            self.async_write_ha_state()
 
     @property
     def available(self) -> bool:
