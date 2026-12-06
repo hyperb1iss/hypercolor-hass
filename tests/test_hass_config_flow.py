@@ -358,6 +358,84 @@ async def test_zeroconf_rediscovery_keeps_the_entry_on_ipv4(
     assert existing.data[CONF_HOST] == "10.4.20.191"
 
 
+@pytest.mark.parametrize(
+    "announced",
+    [IPV6_ADDRESS, IPv4Address("100.64.0.9")],
+    ids=["ipv6_only", "vpn_only"],
+)
+async def test_zeroconf_rediscovery_keeps_an_address_that_still_answers(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    monkeypatch,
+    announced: IPv4Address | IPv6Address,
+) -> None:
+    validate = AsyncMock(return_value=_server())
+    monkeypatch.setattr(config_flow, "async_validate_daemon", validate)
+    existing = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="srv-1",
+        data={CONF_HOST: "192.168.1.50", CONF_PORT: 9420, CONF_API_KEY: "key"},
+    )
+    existing.add_to_hass(hass)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_ZEROCONF},
+        data=_zeroconf_discovery(announced),
+    )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert existing.data[CONF_HOST] == "192.168.1.50"
+    assert validate.await_args is not None
+    assert validate.await_args.kwargs == {
+        "host": "192.168.1.50",
+        "port": 9420,
+        "api_key": "key",
+    }
+
+
+@pytest.mark.parametrize(
+    "at_old_address",
+    [
+        AsyncMock(side_effect=CannotConnectError),
+        AsyncMock(
+            return_value=ServerInfo(
+                instance_id="srv-2",
+                instance_name="Other",
+                version="0.3.1",
+                auth_required=False,
+                device_count=0,
+            )
+        ),
+    ],
+    ids=["silent", "another_daemon"],
+)
+async def test_zeroconf_rediscovery_follows_a_daemon_that_moved(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    monkeypatch,
+    at_old_address: AsyncMock,
+) -> None:
+    monkeypatch.setattr(config_flow, "async_validate_daemon", at_old_address)
+    existing = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="srv-1",
+        data={CONF_HOST: "192.168.1.50", CONF_PORT: 9420},
+    )
+    existing.add_to_hass(hass)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_ZEROCONF},
+        data=_zeroconf_discovery(IPv4Address("192.168.1.77")),
+    )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert existing.data[CONF_HOST] == "192.168.1.77"
+
+
 async def test_options_flow_replaces_complete_option_set(
     hass: HomeAssistant,
     enable_custom_integrations: None,

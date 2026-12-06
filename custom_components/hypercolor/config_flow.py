@@ -7,7 +7,7 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector
 from homeassistant.helpers.httpx_client import get_async_client
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
@@ -77,18 +77,20 @@ class HypercolorConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="missing_instance_id")
 
         host = _discovery_host(discovery_info)
-        await self.async_set_unique_id(instance_id)
-        self._abort_if_unique_id_configured(
-            updates={
-                CONF_HOST: host,
-                CONF_PORT: discovery_info.port or DEFAULT_PORT,
-            }
-        )
+        port = discovery_info.port or DEFAULT_PORT
+        entry = await self.async_set_unique_id(instance_id)
+        if (
+            entry is not None
+            and (entry.data.get(CONF_HOST), entry.data.get(CONF_PORT)) != (host, port)
+            and await _still_answers(self.hass, entry)
+        ):
+            return self.async_abort(reason="already_configured")
+        self._abort_if_unique_id_configured(updates={CONF_HOST: host, CONF_PORT: port})
 
         self._discovery = {
             CONF_HOST: host,
             CONF_NAME: properties.get("name", discovery_info.name),
-            CONF_PORT: discovery_info.port or DEFAULT_PORT,
+            CONF_PORT: port,
             "version": properties.get("version"),
         }
         self.context["title_placeholders"] = {
@@ -305,6 +307,29 @@ class HypercolorOptionsFlow(config_entries.OptionsFlowWithReload):
                 }
             ),
         )
+
+
+async def _still_answers(hass: HomeAssistant, entry: config_entries.ConfigEntry) -> bool:
+    """True when this daemon is still reachable where the entry already points.
+
+    An announcement can carry only some of a daemon's addresses, and one Home
+    Assistant cannot reach (IPv6 behind a firewall, a VPN interface) looks
+    like a move. Changing the host reloads the entry, so a working address
+    is only given up once it stops answering as the same daemon.
+    """
+    host = entry.data.get(CONF_HOST)
+    if not host:
+        return False
+    try:
+        server = await async_validate_daemon(
+            get_async_client(hass),
+            host=host,
+            port=entry.data.get(CONF_PORT, DEFAULT_PORT),
+            api_key=entry.data.get(CONF_API_KEY),
+        )
+    except CannotConnectError, HostNotAllowedError, InvalidAuthError, UnsupportedDaemonError:
+        return False
+    return server.instance_id == entry.unique_id
 
 
 def _discovery_host(discovery_info: ZeroconfServiceInfo) -> str:
