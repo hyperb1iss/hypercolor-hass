@@ -15,6 +15,7 @@ from hypercolor.models import (
     EffectPresetOrigin,
     EffectPresetSummary,
     EffectSummary,
+    LayerScope,
     LayoutSummary,
     OutputPowerMode,
     OutputResource,
@@ -152,6 +153,8 @@ class HypercolorState:
     scene: SceneDocument
     active_layout: SpatialLayout | None
     active_effect: ActiveEffect | None
+    zone_effects: Mapping[str, ActiveEffect] = field(default_factory=dict)
+    """Each renderable zone's own effect, by zone id."""
 
     @property
     def active_effect_id(self) -> str | None:
@@ -190,6 +193,9 @@ class HypercolorState:
 
     def zone(self, zone_id: str) -> ZoneResource | None:
         return next((zone for zone in self.renderable_zones if zone.id == zone_id), None)
+
+    def zone_effect(self, zone_id: str) -> ActiveEffect | None:
+        return self.zone_effects.get(zone_id)
 
 
 @dataclass(frozen=True, slots=True)
@@ -279,14 +285,20 @@ def zone_role(zone: ZoneResource) -> str:
 
 
 def effect_layer(zone: ZoneResource) -> EffectLayer | None:
-    """Return the topmost enabled effect layer of a zone, if it has one.
+    """Return the layer that is a zone's effect, if it has one.
 
-    The renderer skips disabled layers, so a disabled layer is never the
-    effect a zone is showing, whatever sits above or below it.
+    The daemon's rule: the topmost effect layer with no scope. A scoped
+    layer is an overlay on some of the zone's outputs (a keyboard's
+    reactive layer, a screen's face), however high it sits in the stack,
+    and is never what the zone is running. The renderer also skips
+    disabled layers, so a disabled layer is never the effect a zone is
+    showing either.
     """
     for layer in reversed(zone.layers):
         source = layer.source.additional_properties
         if layer.enabled is False or source.get("type") != "effect":
+            continue
+        if isinstance(layer.scope, LayerScope):
             continue
         effect_id = source.get("effect_id")
         if not isinstance(effect_id, str):

@@ -235,11 +235,27 @@ async def test_stale_zone_entities_are_pruned_at_setup(
         config_entry=entry,
     )
 
+    stale_preview = entity_registry.async_get_or_create(
+        "camera",
+        DOMAIN,
+        "srv_e2e:zone:zone-deleted-long-ago:preview",
+        config_entry=entry,
+    )
+
+    await activate_entry(hass, entry)
+    assert await hass.config_entries.async_unload(entry.entry_id)
     await activate_entry(hass, entry)
 
     assert entity_registry.async_get(stale.entity_id) is None
+    assert entity_registry.async_get(stale_preview.entity_id) is None
     assert (
         entity_registry.async_get_entity_id("light", DOMAIN, f"srv_e2e:zone:{PRIMARY_ZONE_ID}")
+        is not None
+    )
+    assert (
+        entity_registry.async_get_entity_id(
+            "camera", DOMAIN, f"srv_e2e:zone:{PRIMARY_ZONE_ID}:preview"
+        )
         is not None
     )
     assert await hass.config_entries.async_unload(entry.entry_id)

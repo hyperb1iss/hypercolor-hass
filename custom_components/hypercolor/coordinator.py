@@ -37,14 +37,17 @@ from .const import (
     DOMAIN,
     OPTIONS_DEFAULTS,
 )
+from .covers import cover_path
 from .models import (
+    ZONE_ROLE_DISPLAY,
     ActiveEffect,
-    EffectLayer,
     HypercolorAudio,
     HypercolorCatalog,
     HypercolorSnapshot,
     HypercolorState,
+    effect_layer,
     primary_effect_layer,
+    zone_role,
 )
 from .repairs import (
     async_create_auth_issue,
@@ -116,8 +119,6 @@ class SnapshotClient(Protocol):
     async def get_devices(self) -> list[DeviceSummary]: ...
 
     async def get_audio_devices(self) -> AudioDevicesResponse: ...
-
-    def effect_cover_image_url(self, effect_id: str) -> str: ...
 
 
 class HypercolorCoordinator(DataUpdateCoordinator[HypercolorSnapshot]):
@@ -249,14 +250,15 @@ async def load_state(
         scene_request,
         client.get_active_layout(),
     )
-    layer = primary_effect_layer(scene_document)
-    active_effect = await _load_active_effect(client, layer) if layer is not None else None
+    zone_effects = await _load_zone_effects(client, scene_document)
+    primary = primary_effect_layer(scene_document)
     return HypercolorState(
         status=status,
         output=output,
         scene=scene_document,
         active_layout=active_layout,
-        active_effect=active_effect,
+        active_effect=zone_effects.get(primary.zone_id) if primary is not None else None,
+        zone_effects=zone_effects,
     )
 
 
@@ -282,26 +284,50 @@ async def load_catalog(
     )
 
 
-async def _load_active_effect(
+async def _load_zone_effects(
     client: SnapshotClient,
-    layer: EffectLayer,
-) -> ActiveEffect | None:
-    """Describe the projected layer's effect, or None when the registry lost it.
+    scene: SceneDocument,
+) -> dict[str, ActiveEffect]:
+    """Describe the effect each renderable zone is running, by zone id.
 
+    Zones often share an effect, so each effect's detail is fetched once.
     A layer can outlive its effect: the daemon keeps the layer and skips
     it at render time after the source file is deleted and rescanned.
-    That is a valid scene, not a reason to take the whole entry down.
+    That is a valid scene, not a reason to take the whole entry down, so
+    such a zone is left out.
     """
+    layers = [
+        layer
+        for zone in scene.zones
+        if zone_role(zone) != ZONE_ROLE_DISPLAY and (layer := effect_layer(zone)) is not None
+    ]
+    effect_ids = list(dict.fromkeys(layer.effect_id for layer in layers))
+    details = dict(
+        zip(
+            effect_ids,
+            await asyncio.gather(*(_load_effect_detail(client, effect) for effect in effect_ids)),
+            strict=True,
+        )
+    )
+    return {
+        layer.zone_id: ActiveEffect(
+            layer=layer,
+            detail=detail,
+            cover_image_url=cover_path(layer.effect_id, detail.cover_image_url),
+        )
+        for layer in layers
+        if (detail := details[layer.effect_id]) is not None
+    }
+
+
+async def _load_effect_detail(
+    client: SnapshotClient,
+    effect_id: str,
+) -> EffectDetailResponse | None:
     try:
-        detail = await client.get_effect(layer.effect_id)
+        return await client.get_effect(effect_id)
     except HypercolorNotFoundError:
         return None
-    cover_image_url = (
-        client.effect_cover_image_url(layer.effect_id)
-        if isinstance(detail.cover_image_url, str) and detail.cover_image_url
-        else None
-    )
-    return ActiveEffect(layer=layer, detail=detail, cover_image_url=cover_image_url)
 
 
 async def _load_effect_presets(

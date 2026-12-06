@@ -25,6 +25,7 @@ CONF_AUDIO_BEAT_HOLD_MS = "audio_beat_hold_ms"
 PLATFORMS = [
     Platform.LIGHT,
     Platform.BINARY_SENSOR,
+    Platform.CAMERA,
     Platform.SENSOR,
     Platform.SELECT,
     Platform.BUTTON,

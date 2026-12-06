@@ -10,7 +10,9 @@ from homeassistant.components.light import (
     LightEntityFeature,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import Platform
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from hypercolor.models import (
@@ -22,11 +24,13 @@ from hypercolor.models import (
 )
 
 from .brightness import daemon_to_ha, fraction_to_ha, ha_to_daemon, ha_to_fraction
+from .const import DOMAIN
 from .entity import (
     HypercolorDeviceEntity,
     HypercolorEntity,
     add_configured_device_entities,
     hub_device_info,
+    zone_preview_unique_id,
 )
 from .models import (
     ActiveEffect,
@@ -221,6 +225,26 @@ class HypercolorZoneLight(HypercolorEntity, LightEntity):
         self._attr_supported_color_modes = {ColorMode.BRIGHTNESS}
         self._attr_unique_id = f"{runtime.server.instance_id}:zone:{zone_id}"
 
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self.hass.bus.async_listen(
+                er.EVENT_ENTITY_REGISTRY_UPDATED,
+                self._camera_registry_updated,
+            )
+        )
+
+    @callback
+    def _camera_registry_updated(self, event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        """Keep preview_entity true as cameras are registered, renamed or disabled.
+
+        The preview camera is set up beside this light, in no fixed order,
+        and its entity id is the registry's to assign and the user's to
+        change.
+        """
+        if event.data["entity_id"].startswith(f"{Platform.CAMERA}."):
+            self.async_write_ha_state()
+
     @property
     def available(self) -> bool:
         return super().available and self._zone is not None
@@ -262,12 +286,20 @@ class HypercolorZoneLight(HypercolorEntity, LightEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         zone = self._zone
         layer = self._effect_layer
+        running = self.snapshot.state.zone_effect(self._zone_id)
+        summary = (
+            self.snapshot.catalog.effects.by_id.get(layer.effect_id) if layer is not None else None
+        )
         return {
             "effect_id": layer.effect_id if layer is not None else None,
             "preset_id": layer.preset_id if layer is not None else None,
             "layer_count": len(zone.layers) if zone is not None else None,
             "member_count": len(zone.members) if zone is not None else None,
             "scene_id": self.snapshot.state.scene.id,
+            **effect_metadata(summary),
+            "effect_controls": effect_controls_payload(running),
+            "effect_image": running.cover_image_url if running is not None else None,
+            "preview_entity": self._preview_entity_id,
         }
 
     async def async_turn_on(self, **kwargs: Any) -> None:
@@ -301,6 +333,20 @@ class HypercolorZoneLight(HypercolorEntity, LightEntity):
     @property
     def _zone(self) -> ZoneResource | None:
         return self.snapshot.state.zone(self._zone_id)
+
+    @property
+    def _preview_entity_id(self) -> str | None:
+        """The camera showing this zone's live frame, unless it was disabled."""
+        registry = er.async_get(self.hass)
+        entity_id = registry.async_get_entity_id(
+            Platform.CAMERA,
+            DOMAIN,
+            zone_preview_unique_id(self._runtime.server.instance_id, self._zone_id),
+        )
+        if entity_id is None:
+            return None
+        preview = registry.async_get(entity_id)
+        return entity_id if preview is not None and not preview.disabled else None
 
     @property
     def _effect_layer(self) -> EffectLayer | None:

@@ -17,7 +17,7 @@ from homeassistant.helpers import config_validation as cv, selector, service as 
 
 from .const import DOMAIN
 from .models import ActiveEffect
-from .runtime_data import HypercolorRuntimeData
+from .runtime_data import HypercolorRuntimeData, loaded_entry
 
 CONF_CONFIG_ENTRY_ID = "config_entry_id"
 
@@ -40,6 +40,18 @@ SERVICE_IDENTIFY_DEVICE = "identify_device"
 SERVICE_SET_DISPLAY_FACE = "set_display_face"
 SERVICE_UPLOAD_EFFECT = "upload_effect"
 SERVICE_RUN_DIAGNOSTICS = "run_diagnostics"
+
+ADMIN_SERVICES = frozenset(
+    {
+        SERVICE_APPLY_LAYOUT,
+        SERVICE_CREATE_SCENE,
+        SERVICE_DELETE_PRESET,
+        SERVICE_RUN_DIAGNOSTICS,
+        SERVICE_SET_UNASSIGNED_BEHAVIOR,
+        SERVICE_SNAPSHOT_SCENE,
+        SERVICE_UPLOAD_EFFECT,
+    }
+)
 
 _MAX_EFFECT_SIZE_BYTES = 1024 * 1024
 
@@ -76,7 +88,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
         hass,
         SERVICE_SET_CONTROL,
         _set_control,
-        _schema({vol.Required("control_name"): cv.string, vol.Required("value"): object}),
+        _schema(
+            {
+                vol.Required("control_name"): cv.string,
+                vol.Required("value"): object,
+                vol.Optional("zone_id"): cv.string,
+            }
+        ),
     )
     _register(
         hass,
@@ -161,6 +179,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             {
                 vol.Required("effect_id"): cv.string,
                 vol.Required("preset_id"): cv.string,
+                vol.Optional("zone_id"): cv.string,
             }
         ),
     )
@@ -244,10 +263,26 @@ def _register(
     *,
     supports_response: SupportsResponse = SupportsResponse.NONE,
 ) -> None:
+    """Register a service, for admins only when it reshapes the rig.
+
+    Choosing effects, presets, colors and scenes is what a household does
+    from a dashboard, so any signed-in user may. Uploading code, deleting
+    presets, authoring scenes, swapping layouts and reading diagnostics
+    stay with admins.
+    """
     if hass.services.has_service(DOMAIN, service):
         return
-    service_helper.async_register_admin_service(
-        hass,
+    if service in ADMIN_SERVICES:
+        service_helper.async_register_admin_service(
+            hass,
+            DOMAIN,
+            service,
+            handler,
+            schema=schema,
+            supports_response=supports_response,
+        )
+        return
+    hass.services.async_register(
         DOMAIN,
         service,
         handler,
@@ -259,7 +294,7 @@ def _register(
 def _schema(fields: dict[Any, Any]) -> vol.Schema:
     return vol.Schema(
         {
-            vol.Required(CONF_CONFIG_ENTRY_ID): selector.ConfigEntrySelector(
+            vol.Optional(CONF_CONFIG_ENTRY_ID): selector.ConfigEntrySelector(
                 selector.ConfigEntrySelectorConfig(integration=DOMAIN)
             ),
             **fields,
@@ -296,7 +331,7 @@ async def _set_color(call: ServiceCall) -> None:
 async def _set_control(call: ServiceCall) -> None:
     entry = _entry(call.hass, call)
     runtime = entry.runtime_data
-    active = _active_effect(entry)
+    active = _active_effect(entry, call.data.get("zone_id"))
     await runtime.async_mutate(
         lambda: runtime.client.patch_layer_controls(
             active.zone_id,
@@ -397,6 +432,7 @@ async def _apply_preset(call: ServiceCall) -> None:
         lambda: runtime.client.apply_effect_preset(
             call.data["effect_id"],
             call.data["preset_id"],
+            zone=call.data.get("zone_id"),
         )
     )
 
@@ -552,10 +588,22 @@ def _color_value(data: dict[str, Any]) -> str:
     return f"#{int(red):02x}{int(green):02x}{int(blue):02x}"
 
 
-def _active_effect(entry: ConfigEntry[HypercolorRuntimeData]) -> ActiveEffect:
-    active = entry.runtime_data.snapshot.state.active_effect
+def _active_effect(
+    entry: ConfigEntry[HypercolorRuntimeData],
+    zone_id: str | None = None,
+) -> ActiveEffect:
+    """The effect a control change lands on: the named zone's, else the console's."""
+    state = entry.runtime_data.snapshot.state
+    if zone_id is None:
+        active = state.active_effect
+        if active is None:
+            raise HomeAssistantError("No effect is currently active")
+        return active
+    if state.zone(zone_id) is None:
+        raise HomeAssistantError(f"Unknown Hypercolor zone: {zone_id}")
+    active = state.zone_effect(zone_id)
     if active is None:
-        raise HomeAssistantError("No effect is currently active")
+        raise HomeAssistantError(f"Zone {zone_id} is not running an effect")
     return active
 
 
@@ -574,8 +622,5 @@ def _entry(
     hass: HomeAssistant,
     call: ServiceCall,
 ) -> ConfigEntry[HypercolorRuntimeData]:
-    entry_id = call.data[CONF_CONFIG_ENTRY_ID]
-    entry = hass.config_entries.async_get_entry(entry_id)
-    if entry is None or entry.domain != DOMAIN:
-        raise HomeAssistantError(f"Unknown Hypercolor config entry: {entry_id}")
-    return entry
+    """The entry a call names, or the only connected daemon when it names none."""
+    return loaded_entry(hass, call.data.get(CONF_CONFIG_ENTRY_ID))

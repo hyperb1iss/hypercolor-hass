@@ -143,6 +143,62 @@ Turning the master light off pauses output without discarding the live scene, it
 preset, or its controls. Turning it back on resumes that exact state. The Stop button is
 the separate, destructive action that empties the live scene's zones.
 
+### Zone lights
+
+Every zone of the live scene that drives lights gets its own light, named after the
+zone: `light.hypercolor_hyperia_theater` for a zone called Theater. It sets that
+zone's brightness, turns the zone on or off, and picks the zone's effect, without
+touching the rest of the rig. A zone's effect is its topmost layer that covers the
+whole zone; an overlay scoped to a few outputs (a keyboard's reactive layer, a
+screen's face) never counts.
+
+Each zone light describes the effect that zone is running, so a room card needs
+nothing but the one entity:
+
+| Attribute | Meaning |
+| --- | --- |
+| `zone_id` / `role` / `scene_id` | which zone this is, and the scene it belongs to |
+| `effect` / `effect_id` / `preset_id` | the zone's effect and the preset it was applied from |
+| `effect_description` / `effect_category` / `effect_tags` / `effect_audio_reactive` | catalog metadata for the zone's effect (`effect_publisher` and `effect_version` too) |
+| `effect_controls` | the zone's own controls with their live values, in the same shape as the master light's |
+| `effect_image` | cover art for the zone's effect as a Home Assistant path, or `null` when the effect ships none |
+| `preview_entity` | the camera showing this zone live, or `null` when that camera is disabled |
+| `layer_count` / `member_count` | how many layers the zone stacks and how many outputs it drives |
+
+### Zone previews
+
+Each zone also gets a camera, `camera.hypercolor_hyperia_theater_preview`: a small
+moving picture of what the zone's lights are showing right now. It is a diagnostic
+entity, enabled by default, and plays in any picture or camera card.
+
+The integration asks the daemon for frames only while a camera is being watched. The
+first look opens a preview stream for just the zones on screen (JPEG, 480 pixels wide,
+5 frames a second) and the stream closes 15 seconds after the last one. A dashboard
+nobody has open costs the daemon nothing. Previews need a daemon running its GPU
+compositor; without one the cameras show as unavailable.
+
+### Cover art
+
+Effect art is served by Home Assistant at `/api/hypercolor/cover/<effect_id>`, so it
+loads on an HTTPS dashboard and away from home, where the daemon's own address does
+not. The path carries the art's version, which lets a browser keep the image until
+the art changes. Only effects the daemon lists with art are served, and effects that
+ship without art (Solid Color, the screen and sensor effects) report `null`.
+
+### Effect catalog for cards
+
+A card can list every effect with one WebSocket command, open to any signed-in user:
+
+```json
+{ "type": "hypercolor/catalog" }
+```
+
+The reply is `{ "effects": [{ "id", "name", "category", "tags", "description",
+"audio_reactive", "cover" }] }`. `name` is the same name the lights list in
+`effect_list`, so it can be passed straight to `light.turn_on`, and `cover` is the
+Home Assistant path above or `null`. Pass `entry_id` when more than one daemon is
+connected.
+
 ### Scenes and voice assistants
 
 Every named scene on the daemon gets a scene entity, and every catalog effect gets one
@@ -184,7 +240,7 @@ rich effect info and a full control surface without walking every companion enti
 | `effect_tags` / `effect_category` / `effect_version` | catalog metadata for the running effect |
 | `effect_audio_reactive` | whether the running effect reacts to audio |
 | `effect_controls` | normalized control descriptors (`id`, `label`, `kind`, `min`/`max`/`step`, `value`, `options`) for every control the running effect exposes, with `value` read from the live layer |
-| `effect_image` / `active_effect_cover_image_url` | cover art URL for palette extraction |
+| `effect_image` / `active_effect_cover_image_url` | cover art as a Home Assistant path (see [Cover art](#cover-art)), or `null` when the effect ships none |
 | `active_preset_id` | the preset the running layer was applied from, if any |
 | `active_scene` / `active_scene_id` / `zone_count` / `scene_count` / `device_count` | scene and topology context |
 
@@ -199,18 +255,24 @@ the `hypercolor.set_control` service.
 
 ## 🪄 Services
 
-Nineteen services cover Hypercolor's Home Assistant automation surface. All of them take
-`config_entry_id` so multi-daemon setups stay unambiguous.
+Nineteen services cover Hypercolor's Home Assistant automation surface. `config_entry_id`
+is optional: leave it out and a service uses the one connected daemon, and name it when
+you run several.
+
+Choosing effects, presets, colors, and scenes is open to every signed-in user, so a
+family dashboard works for everyone in the house. Services that reshape the rig stay
+with admins: `upload_effect`, `delete_preset`, `apply_layout`, `create_scene`,
+`snapshot_scene`, `set_unassigned_behavior`, and `run_diagnostics`.
 
 | Service | What it does |
 | --- | --- |
 | `hypercolor.apply_effect` | apply an effect by id, optionally with controls, transition, or an effect-scoped preset id |
 | `hypercolor.set_color` | shortcut for the `solid_color` effect, takes `hex` or `r/g/b` |
-| `hypercolor.set_control` | patch a single control on the running effect's live layer |
+| `hypercolor.set_control` | patch a single control on the running effect's live layer, or on one zone's effect with `zone_id` |
 | `hypercolor.activate_scene` / `deactivate_scene` / `create_scene` / `snapshot_scene` | activate, deactivate, or create a scene, or capture the live scene as a saved one |
 | `hypercolor.set_zone` / `list_zones` / `set_unassigned_behavior` | inspect and configure the live scene's zones |
 | `hypercolor.apply_layout` | switch spatial layouts |
-| `hypercolor.apply_preset` | apply a bundled or saved preset by `effect_id` and `preset_id` |
+| `hypercolor.apply_preset` | apply a bundled or saved preset by `effect_id` and `preset_id`, to one zone with `zone_id` |
 | `hypercolor.save_preset` / `delete_preset` / `list_presets` | manage saved presets and list the active effect's unified preset stack |
 | `hypercolor.identify_device` | flash a specific device for `duration_ms` |
 | `hypercolor.set_display_face` | composite an effect onto a display face with blend mode and opacity |

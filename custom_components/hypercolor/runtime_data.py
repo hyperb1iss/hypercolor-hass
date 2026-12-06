@@ -2,16 +2,23 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Coroutine, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, TypeVar
 
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+
 from hypercolor import HypercolorClient
 
 from .api import ServerInfo
+from .const import DOMAIN
+from .covers import CachedCover
 from .models import HypercolorSnapshot
+from .previews import PreviewStream, ZonePreviewHub
 
 if TYPE_CHECKING:
     from .coordinator import HypercolorCoordinator
@@ -175,6 +182,22 @@ class HypercolorRuntimeData:
     ws_task: asyncio.Task[None] | None = None
     reconcile_task: asyncio.Task[None] | None = None
     refresh_tasks: set[asyncio.Task[None]] = field(default_factory=set)
+    covers: dict[str, CachedCover] = field(default_factory=dict)
+    previews: ZonePreviewHub = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.previews = ZonePreviewHub(self._open_preview_stream, self._create_preview_task)
+
+    def _open_preview_stream(self) -> PreviewStream:
+        return self.client.events()
+
+    def _create_preview_task(self, target: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
+        entry = self.coordinator.config_entry
+        return entry.async_create_background_task(
+            self.coordinator.hass,
+            target,
+            name="hypercolor.zone_preview",
+        )
 
     @property
     def snapshot(self) -> HypercolorSnapshot:
@@ -198,3 +221,29 @@ class HypercolorRuntimeData:
 def _latest(values: Iterable[datetime | None]) -> datetime | None:
     present = [value for value in values if value is not None]
     return max(present, default=None)
+
+
+def loaded_entry(
+    hass: HomeAssistant,
+    entry_id: str | None,
+) -> ConfigEntry[HypercolorRuntimeData]:
+    """The named Hypercolor entry, or the only one when none is named."""
+    if entry_id is not None:
+        entry = hass.config_entries.async_get_entry(entry_id)
+        if entry is None or entry.domain != DOMAIN:
+            raise HomeAssistantError(f"Unknown Hypercolor config entry: {entry_id}")
+        if entry.state is not ConfigEntryState.LOADED:
+            raise HomeAssistantError(f"Hypercolor config entry is not loaded: {entry_id}")
+        return entry
+    loaded = [
+        entry
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if entry.state is ConfigEntryState.LOADED
+    ]
+    if not loaded:
+        raise HomeAssistantError("No Hypercolor daemon is connected")
+    if len(loaded) > 1:
+        raise HomeAssistantError(
+            "Several Hypercolor daemons are connected; name one with its config entry id"
+        )
+    return loaded[0]

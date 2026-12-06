@@ -231,3 +231,11 @@ def _optional_str(value: Any) -> str | None:
 
 def device_slug(device_id: str) -> str:
     return slugify(device_id).replace("__", "_")
+
+
+ZONE_PREVIEW_SUFFIX = ":preview"
+
+
+def zone_preview_unique_id(instance_id: str, zone_id: str) -> str:
+    """The unique id of a zone's preview camera, shared with the zone light."""
+    return f"{instance_id}:zone:{zone_id}{ZONE_PREVIEW_SUFFIX}"
