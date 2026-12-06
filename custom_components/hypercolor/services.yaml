@@ -1,7 +1,6 @@
 apply_effect:
   fields:
     config_entry_id:
-      required: true
       selector:
         config_entry:
           integration: hypercolor
@@ -25,7 +24,6 @@ apply_effect:
 set_color:
   fields:
     config_entry_id:
-      required: true
       selector:
         config_entry:
           integration: hypercolor
@@ -54,7 +52,6 @@ set_color:
 set_control:
   fields:
     config_entry_id:
-      required: true
       selector:
         config_entry:
           integration: hypercolor
@@ -66,11 +63,13 @@ set_control:
       required: true
       selector:
         object:
+    zone_id:
+      selector:
+        text:
 
 activate_scene:
   fields:
     config_entry_id:
-      required: true
       selector:
         config_entry:
           integration: hypercolor
@@ -82,7 +81,6 @@ activate_scene:
 deactivate_scene:
   fields:
     config_entry_id:
-      required: true
       selector:
         config_entry:
           integration: hypercolor
@@ -90,7 +88,6 @@ deactivate_scene:
 set_zone:
   fields:
     config_entry_id:
-      required: true
       selector:
         config_entry:
           integration: hypercolor
@@ -114,7 +111,6 @@ set_zone:
 list_zones:
   fields:
     config_entry_id:
-      required: true
       selector:
         config_entry:
           integration: hypercolor
@@ -122,7 +118,6 @@ list_zones:
 set_unassigned_behavior:
   fields:
     config_entry_id:
-      required: true
       selector:
         config_entry:
           integration: hypercolor
@@ -141,7 +136,6 @@ set_unassigned_behavior:
 create_scene:
   fields:
     config_entry_id:
-      required: true
       selector:
         config_entry:
           integration: hypercolor
@@ -162,7 +156,6 @@ create_scene:
 snapshot_scene:
   fields:
     config_entry_id:
-      required: true
       selector:
         config_entry:
           integration: hypercolor
@@ -177,7 +170,6 @@ snapshot_scene:
 apply_layout:
   fields:
     config_entry_id:
-      required: true
       selector:
         config_entry:
           integration: hypercolor
@@ -189,7 +181,6 @@ apply_layout:
 apply_preset:
   fields:
     config_entry_id:
-      required: true
       selector:
         config_entry:
           integration: hypercolor
@@ -201,11 +192,13 @@ apply_preset:
       required: true
       selector:
         text:
+    zone_id:
+      selector:
+        text:
 
 save_preset:
   fields:
     config_entry_id:
-      required: true
       selector:
         config_entry:
           integration: hypercolor
@@ -229,7 +222,6 @@ save_preset:
 delete_preset:
   fields:
     config_entry_id:
-      required: true
       selector:
         config_entry:
           integration: hypercolor
@@ -241,7 +233,6 @@ delete_preset:
 list_presets:
   fields:
     config_entry_id:
-      required: true
       selector:
         config_entry:
           integration: hypercolor
@@ -252,7 +243,6 @@ list_presets:
 identify_device:
   fields:
     config_entry_id:
-      required: true
       selector:
         config_entry:
           integration: hypercolor
@@ -271,7 +261,6 @@ identify_device:
 set_display_face:
   fields:
     config_entry_id:
-      required: true
       selector:
         config_entry:
           integration: hypercolor
@@ -300,7 +289,6 @@ set_display_face:
 upload_effect:
   fields:
     config_entry_id:
-      required: true
       selector:
         config_entry:
           integration: hypercolor
@@ -318,7 +306,6 @@ upload_effect:
 run_diagnostics:
   fields:
     config_entry_id:
-      required: true
       selector:
         config_entry:
           integration: hypercolor

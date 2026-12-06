@@ -3,7 +3,11 @@ from __future__ import annotations
 from homeassistant.core import HomeAssistant
 
 from custom_components.hypercolor.const import DOMAIN
-from custom_components.hypercolor.services import CONF_CONFIG_ENTRY_ID, SERVICE_SET_COLOR
+from custom_components.hypercolor.services import (
+    CONF_CONFIG_ENTRY_ID,
+    SERVICE_SET_COLOR,
+    SERVICE_SET_CONTROL,
+)
 from tests.support import hypercolor_payloads as payloads
 from tests.support.hass import first_state, setup_entry
 from tests.support.hypercolor_daemon import FakeHypercolorDaemon
@@ -209,4 +213,17 @@ async def test_each_zone_light_describes_its_own_effect(
     )
     assert theater_speed["value"] == 15.0
     assert theater_light.attributes["preview_entity"] != studio.attributes["preview_entity"]
+
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SET_CONTROL,
+        {"control_name": "speed", "value": 22, "zone_id": "zone-theater"},
+        blocking=True,
+    )
+
+    assert fake_daemon.control_updates[-1] == {
+        "zone": "zone-theater",
+        "layer": PRIMARY_LAYER_ID,
+        "values": {"speed": 22},
+    }
     assert await hass.config_entries.async_unload(entry.entry_id)
