@@ -44,6 +44,7 @@ from .entity import ZONE_PREVIEW_SUFFIX, child_device_info, hub_device_info
 from .models import HypercolorState
 from .runtime_data import ConnectionSource, ConnectionState, HypercolorRuntimeData
 from .services import async_setup_services
+from .websocket_api import async_setup_websocket_api
 
 type HypercolorConfigEntry = ConfigEntry[HypercolorRuntimeData]
 
@@ -54,6 +55,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     async_setup_services(hass)
+    async_setup_websocket_api(hass)
     hass.http.register_view(HypercolorCoverView())
     return True
 
