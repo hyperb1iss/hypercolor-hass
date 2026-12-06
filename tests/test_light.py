@@ -176,6 +176,34 @@ def test_primary_effect_layer_skips_disabled_layers_and_zones() -> None:
     assert primary_effect_layer(dormant_only) is None
 
 
+def test_effect_layer_ignores_overlays_scoped_to_some_outputs() -> None:
+    primary = payloads.zone("rainbow", {"speed": 30.0}, None)
+    primary["layers"].append(
+        {
+            "id": "2f8c9e30-4d5b-4f70-8b12-c3d4e5f60718",
+            "name": "Interference on the keyboard",
+            "source": {"type": "effect", "effect_id": "interference", "controls": {}},
+            "scope": {"outputs": ["keyboard"]},
+            "enabled": True,
+        }
+    )
+    scene = SceneDocument.from_dict(payloads.scene_document([primary]))
+
+    layer = primary_effect_layer(scene)
+
+    assert layer is not None
+    assert layer.effect_id == "rainbow"
+    assert layer.layer_id == PRIMARY_LAYER_ID
+
+
+def test_effect_layer_is_none_when_every_effect_layer_is_an_overlay() -> None:
+    primary = payloads.zone("interference", {}, None)
+    primary["layers"][0]["scope"] = {"outputs": ["keyboard"]}
+    scene = SceneDocument.from_dict(payloads.scene_document([primary]))
+
+    assert primary_effect_layer(scene) is None
+
+
 def test_primary_effect_layer_is_none_for_an_empty_scene() -> None:
     scene = SceneDocument.from_dict(payloads.scene_document([payloads.zone("", {}, None)]))
 
