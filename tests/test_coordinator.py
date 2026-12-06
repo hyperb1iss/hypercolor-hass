@@ -23,7 +23,7 @@ from custom_components.hypercolor.coordinator import (
     load_snapshot,
     load_state,
 )
-from custom_components.hypercolor.models import HypercolorSnapshot
+from custom_components.hypercolor.models import HypercolorSnapshot, control_scalar
 from custom_components.hypercolor.runtime_data import (
     ConnectionSource,
     ConnectionState,
@@ -67,10 +67,43 @@ async def test_load_state_reads_the_live_scene_tree() -> None:
     assert state.active_layout.id == "layout-1"
     assert state.brightness == 0.66
     assert state.paused is False
-    assert state.active_effect_cover_image_url is not None
-    assert state.active_effect_cover_image_url.endswith("/effects/aurora/cover")
+    assert state.active_effect_cover_image_url == payloads.HA_COVER_PATH.format(effect_id="aurora")
+    assert state.zone_effects[PRIMARY_ZONE_ID] is state.active_effect
     assert client.max_in_flight == 4
     assert client.effect_lookups == ["aurora"]
+
+
+async def test_load_state_describes_every_zones_own_effect() -> None:
+    client = SnapshotClientFixture()
+    theater = payloads.zone("ember", {"speed": 15.0}, None)
+    theater["id"] = "zone-theater"
+    theater["role"] = "custom"
+    porch = payloads.zone("aurora", {"speed": 80.0}, None)
+    porch["id"] = "zone-porch"
+    porch["role"] = "custom"
+    clock = payloads.zone("clock", {}, None)
+    clock["id"] = "zone-clock"
+    clock["role"] = "display"
+    client.scene = SceneDocument.from_dict(
+        payloads.scene_document(
+            [payloads.zone("aurora", {"speed": 30.0}, "soft"), theater, porch, clock]
+        )
+    )
+
+    state = await load_state(client)
+
+    assert set(state.zone_effects) == {PRIMARY_ZONE_ID, "zone-theater", "zone-porch"}
+    assert state.zone_effects["zone-theater"].detail.id == "ember"
+    assert state.zone_effects["zone-theater"].cover_image_url == payloads.HA_COVER_PATH.format(
+        effect_id="ember"
+    )
+    porch_effect = state.zone_effect("zone-porch")
+    assert porch_effect is not None
+    assert porch_effect.detail.id == "aurora"
+    assert control_scalar(porch_effect.layer.control_values["speed"]) == 80.0
+    assert state.zone_effect("zone-clock") is None
+    assert state.active_effect is state.zone_effects[PRIMARY_ZONE_ID]
+    assert sorted(client.effect_lookups) == ["aurora", "ember"]
 
 
 async def test_load_state_survives_a_layer_whose_effect_left_the_registry() -> None:
@@ -439,9 +472,6 @@ class SnapshotClientFixture:
 
     async def get_audio_devices(self) -> AudioDevicesResponse:
         return await self._load(self.audio_devices)
-
-    def effect_cover_image_url(self, effect_id: str) -> str:
-        return f"http://hyperia.test:9420/api/v1/effects/{effect_id}/cover"
 
     async def _load[ValueT](self, value: ValueT) -> ValueT:
         self.in_flight += 1

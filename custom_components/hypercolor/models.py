@@ -153,6 +153,8 @@ class HypercolorState:
     scene: SceneDocument
     active_layout: SpatialLayout | None
     active_effect: ActiveEffect | None
+    zone_effects: Mapping[str, ActiveEffect] = field(default_factory=dict)
+    """Each renderable zone's own effect, by zone id."""
 
     @property
     def active_effect_id(self) -> str | None:
@@ -191,6 +193,9 @@ class HypercolorState:
 
     def zone(self, zone_id: str) -> ZoneResource | None:
         return next((zone for zone in self.renderable_zones if zone.id == zone_id), None)
+
+    def zone_effect(self, zone_id: str) -> ActiveEffect | None:
+        return self.zone_effects.get(zone_id)
 
 
 @dataclass(frozen=True, slots=True)

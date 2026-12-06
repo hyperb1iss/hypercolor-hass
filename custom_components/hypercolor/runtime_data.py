@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Coroutine, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -11,7 +11,9 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from hypercolor import HypercolorClient
 
 from .api import ServerInfo
+from .covers import CachedCover
 from .models import HypercolorSnapshot
+from .previews import PreviewStream, ZonePreviewHub
 
 if TYPE_CHECKING:
     from .coordinator import HypercolorCoordinator
@@ -175,6 +177,22 @@ class HypercolorRuntimeData:
     ws_task: asyncio.Task[None] | None = None
     reconcile_task: asyncio.Task[None] | None = None
     refresh_tasks: set[asyncio.Task[None]] = field(default_factory=set)
+    covers: dict[str, CachedCover] = field(default_factory=dict)
+    previews: ZonePreviewHub = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.previews = ZonePreviewHub(self._open_preview_stream, self._create_preview_task)
+
+    def _open_preview_stream(self) -> PreviewStream:
+        return self.client.events()
+
+    def _create_preview_task(self, target: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
+        entry = self.coordinator.config_entry
+        return entry.async_create_background_task(
+            self.coordinator.hass,
+            target,
+            name="hypercolor.zone_preview",
+        )
 
     @property
     def snapshot(self) -> HypercolorSnapshot:

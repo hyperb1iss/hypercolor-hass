@@ -39,7 +39,8 @@ from .coordinator import (
     reconcile_loop,
     websocket_loop,
 )
-from .entity import child_device_info, hub_device_info
+from .covers import HypercolorCoverView
+from .entity import ZONE_PREVIEW_SUFFIX, child_device_info, hub_device_info
 from .models import HypercolorState
 from .runtime_data import ConnectionSource, ConnectionState, HypercolorRuntimeData
 from .services import async_setup_services
@@ -53,6 +54,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     async_setup_services(hass)
+    hass.http.register_view(HypercolorCoverView())
     return True
 
 
@@ -161,6 +163,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: HypercolorConfigEntry) 
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
+    await runtime.previews.async_stop()
 
     await runtime.client.aclose()
 
@@ -258,7 +261,7 @@ def _cleanup_stale_zone_entities(
     entry: HypercolorConfigEntry,
     state: HypercolorState,
 ) -> None:
-    """Prune zone lights whose zones no longer exist.
+    """Prune zone lights and preview cameras whose zones no longer exist.
 
     Zone ids are per-scene UUIDs, so zone churn would otherwise grow the
     registry without bound. Pruning happens at setup only; mid-session
@@ -272,6 +275,6 @@ def _cleanup_stale_zone_entities(
     for registry_entry in er.async_entries_for_config_entry(entity_registry, entry.entry_id):
         if not registry_entry.unique_id.startswith(prefix):
             continue
-        zone_id = registry_entry.unique_id.removeprefix(prefix)
+        zone_id = registry_entry.unique_id.removeprefix(prefix).removesuffix(ZONE_PREVIEW_SUFFIX)
         if zone_id not in current_zone_ids:
             entity_registry.async_remove(registry_entry.entity_id)

@@ -4,9 +4,10 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.hypercolor.const import DOMAIN
 from custom_components.hypercolor.services import CONF_CONFIG_ENTRY_ID, SERVICE_SET_COLOR
+from tests.support import hypercolor_payloads as payloads
 from tests.support.hass import first_state, setup_entry
 from tests.support.hypercolor_daemon import FakeHypercolorDaemon
-from tests.support.hypercolor_payloads import PRIMARY_LAYER_ID, PRIMARY_ZONE_ID
+from tests.support.hypercolor_payloads import HA_COVER_PATH, PRIMARY_LAYER_ID, PRIMARY_ZONE_ID
 
 pytest_plugins = ("tests.support.fixtures",)
 
@@ -21,7 +22,7 @@ async def test_master_light_and_presets_drive_the_fake_daemon(
     master = first_state(hass, "light", lambda state: state.attributes.get("effect") == "Rainbow")
     assert master.state == "on"
     assert master.attributes["active_effect_id"] == "rainbow"
-    cover_url = f"http://127.0.0.1:{fake_daemon.port}/api/v1/effects/rainbow/cover"
+    cover_url = HA_COVER_PATH.format(effect_id="rainbow")
     assert master.attributes["active_effect_cover_image_url"] == cover_url
     assert master.attributes["effect_image"] == cover_url
     assert "Solid Color" in master.attributes["effect_list"]
@@ -160,4 +161,52 @@ async def test_zone_light_patches_the_live_zone(
     zone = hass.states.get(zone.entity_id)
     assert zone is not None
     assert zone.state == "off"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_each_zone_light_describes_its_own_effect(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    fake_daemon: FakeHypercolorDaemon,
+) -> None:
+    theater = payloads.zone("solid_color", {"speed": 15.0}, None)
+    theater["id"] = "zone-theater"
+    theater["name"] = "Theater"
+    theater["role"] = "custom"
+    fake_daemon.extra_zones.append(theater)
+    entry = await setup_entry(hass, port=fake_daemon.port)
+
+    studio = first_state(
+        hass, "light", lambda state: state.attributes.get("zone_id") == PRIMARY_ZONE_ID
+    )
+    assert studio.attributes["effect"] == "Rainbow"
+    assert studio.attributes["effect_description"] == "Test rainbow"
+    assert studio.attributes["effect_category"] == "ambient"
+    assert studio.attributes["effect_tags"] == ["test"]
+    assert studio.attributes["effect_audio_reactive"] is False
+    assert studio.attributes["effect_image"] == HA_COVER_PATH.format(effect_id="rainbow")
+    speed = next(c for c in studio.attributes["effect_controls"] if c["id"] == "speed")
+    assert speed == {
+        "id": "speed",
+        "label": "Speed",
+        "kind": "number",
+        "min": 0.0,
+        "max": 100.0,
+        "step": 1.0,
+        "value": 60.0,
+    }
+    assert studio.attributes["preview_entity"].startswith("camera.")
+
+    theater_light = first_state(
+        hass, "light", lambda state: state.attributes.get("zone_id") == "zone-theater"
+    )
+    assert theater_light.attributes["effect"] == "Solid Color"
+    assert theater_light.attributes["effect_description"] == "Test solid color"
+    assert theater_light.attributes["effect_category"] == "utility"
+    assert theater_light.attributes["effect_image"] is None
+    theater_speed = next(
+        c for c in theater_light.attributes["effect_controls"] if c["id"] == "speed"
+    )
+    assert theater_speed["value"] == 15.0
+    assert theater_light.attributes["preview_entity"] != studio.attributes["preview_entity"]
     assert await hass.config_entries.async_unload(entry.entry_id)

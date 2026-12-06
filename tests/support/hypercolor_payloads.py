@@ -26,7 +26,15 @@ from .wire import JsonObject, minimal
 
 PRIMARY_ZONE_ID = "zone-primary"
 PRIMARY_LAYER_ID = "5d1a0a2e-3d7c-4a8c-9a3d-0f1e2b3c4d5e"
-COVER_PATH = "/api/v1/effects/{effect_id}/cover"
+PREVIEW_SCENE_ID = "0f6c1d2e-7a8b-4c9d-8e0f-1a2b3c4d5e6f"
+COVER_VERSION = "3f8c692545879f0c2d0b5b68a4422ca05e091264140cae46884db588b6efe693"
+COVER_PATH = "/api/v1/effects/{effect_id}/cover?v=" + COVER_VERSION
+# What Home Assistant serves the same art as: its own path, short version.
+HA_COVER_PATH = "/api/hypercolor/cover/{effect_id}?v=" + COVER_VERSION[:16]
+COVER_BYTES = b"RIFF\x1a\x00\x00\x00WEBPVP8 test cover"
+
+# The daemon ships some effects, Solid Color among them, with no cover art.
+EFFECTS_WITHOUT_ART = frozenset({"solid_color"})
 
 _EFFECT_NAMES = {"rainbow": "Rainbow", "solid_color": "Solid Color"}
 
@@ -45,6 +53,7 @@ def effects() -> list[JsonObject]:
             version="1.0.0",
             audio_reactive=False,
             tags=["test"],
+            cover_image_url=COVER_PATH.format(effect_id="rainbow"),
         ),
         minimal(
             EffectSummary,
@@ -79,7 +88,9 @@ def effect_detail(effect_id: str) -> JsonObject:
             wire_control("speed", "Speed", 50.0),
             wire_control("brightness", "Brightness", 80.0),
         ],
-        cover_image_url=COVER_PATH.format(effect_id=effect_id),
+        cover_image_url=(
+            None if effect_id in EFFECTS_WITHOUT_ART else COVER_PATH.format(effect_id=effect_id)
+        ),
     )
 
 

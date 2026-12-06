@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import struct
+import uuid
 from collections.abc import Callable
 from typing import Any, NotRequired, TypedDict
 
@@ -57,6 +59,12 @@ class FakeHypercolorDaemon:
         self.pause_requests = 0
         self.resume_requests = 0
         self.clear_requests = 0
+        self.zone_id = PRIMARY_ZONE_ID
+        self.extra_zones: list[JsonObject] = []
+        self.cover_requests: list[str] = []
+        self.cover_content_type = "image/webp"
+        self.preview_subscriptions: list[JsonObject] = []
+        self.preview_frame = b"\xff\xd8\xff test frame"
 
     @property
     def scalar_control_values(self) -> dict[str, Any]:
@@ -71,14 +79,41 @@ class FakeHypercolorDaemon:
                 "type": "hello",
                 "version": "1.0",
                 "state": {},
-                "capabilities": ["events", "commands"],
+                "capabilities": ["events", "commands", "zone_preview", "canvas_format_jpeg"],
                 "subscriptions": [],
             }
         )
         async for message in ws:
-            if message.type == web.WSMsgType.TEXT:
-                await ws.send_json({"type": "subscribed", "topics": [{"topic": "events"}]})
+            if message.type != web.WSMsgType.TEXT:
+                continue
+            topics: list[JsonObject] = message.json().get("topics", [])
+            await ws.send_json(
+                {"type": "subscribed", "topics": [{"topic": topic["topic"]} for topic in topics]}
+            )
+            for topic in topics:
+                if topic["topic"] != "zone_preview":
+                    continue
+                self.preview_subscriptions.append(topic["config"])
+                for zone_id in topic["config"]["zones"]:
+                    await ws.send_bytes(self._preview_frame(zone_id))
         return ws
+
+    async def effect_cover(self, request: web.Request) -> web.Response:
+        effect_id = request.match_info["effect_id"]
+        self.cover_requests.append(effect_id)
+        if effect_id in payloads.EFFECTS_WITHOUT_ART:
+            return web.json_response({"error": {"code": "not_found"}}, status=404)
+        return web.Response(body=payloads.COVER_BYTES, content_type=self.cover_content_type)
+
+    def _preview_frame(self, zone_id: str) -> bytes:
+        """One JPEG zone preview in the daemon's binary frame layout."""
+        return (
+            struct.pack("<BII", 0x08, 1, 0)
+            + uuid.UUID(payloads.PREVIEW_SCENE_ID).bytes
+            + uuid.UUID(zone_id).bytes
+            + struct.pack("<HHB", 4, 3, 2)
+            + self.preview_frame
+        )
 
     async def handle_api(self, request: web.Request) -> web.Response:
         route = f"{request.method} {request.path.removeprefix('/api/v1')}"
@@ -216,16 +251,18 @@ class FakeHypercolorDaemon:
         return {"power": "paused" if self.paused else "running", "brightness": self.brightness}
 
     def _zone(self) -> JsonObject:
-        return payloads.zone(
+        zone = payloads.zone(
             self.active_effect_id,
             self.control_values,
             self.active_preset_id,
             brightness=self.zone_brightness,
             enabled=self.zone_enabled,
         )
+        zone["id"] = self.zone_id
+        return zone
 
     def _scene(self) -> JsonObject:
-        return payloads.scene_document([self._zone()])
+        return payloads.scene_document([self._zone(), *self.extra_zones])
 
     def _apply_response(self) -> JsonObject:
         return {
