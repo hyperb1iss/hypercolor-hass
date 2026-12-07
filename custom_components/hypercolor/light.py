@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 
 from homeassistant.components.light import (
@@ -16,6 +17,7 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from hypercolor import HypercolorConflictError
 from hypercolor.models import (
     ControlDefinition,
     ControlType,
@@ -368,18 +370,17 @@ class HypercolorZoneLight(HypercolorEntity, LightEntity):
         """Show one color, recoloring in place while the zone already shows one.
 
         Dragging a color wheel sends a stream of these, and applying would
-        load the effect again for each.
+        load the effect again for each. The daemon refuses to recolor a layer
+        of a locked scene, and applying takes the zone off that scene instead.
         """
+        client = self._runtime.client
         controls = {SOLID_COLOR_CONTROL: rgb_to_hex(rgb_color)}
         layer = self._effect_layer
         if self.is_on and self.rgb_color is not None and layer is not None:
-            await self._runtime.client.patch_layer_controls(
-                self._zone_id, layer.layer_id, controls
-            )
-        else:
-            await self._runtime.client.apply_effect(
-                SOLID_COLOR_EFFECT_ID, controls=controls, zone=self._zone_id
-            )
+            with contextlib.suppress(HypercolorConflictError):
+                await client.patch_layer_controls(self._zone_id, layer.layer_id, controls)
+                return
+        await client.apply_effect(SOLID_COLOR_EFFECT_ID, controls=controls, zone=self._zone_id)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         async def operation() -> None:
