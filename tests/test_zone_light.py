@@ -48,9 +48,13 @@ LINEAR_PURPLE = {
 }
 SPLIT = {"kind": "enum", "value": "Vertical Split"}
 
-# Every custom integration is announced as untested, and a test environment
-# without the optional compression libraries says so once.
-_UNRELATED_LOGGERS = {"homeassistant.loader", "aiohttp_fast_zlib"}
+# Where Home Assistant and the integration complain about a light's state. Any
+# other logger can warn about the machine instead, such as asyncio on a slow one.
+_LIGHT_LOGGERS = (
+    "custom_components.hypercolor",
+    "homeassistant.components.light",
+    "homeassistant.helpers.entity",
+)
 
 type ZoneState = Callable[[list[JsonObject]], Awaitable[State]]
 
@@ -98,7 +102,7 @@ async def zone_state(
     warnings = [
         record.getMessage()
         for record in caplog.get_records("call")
-        if record.levelno >= logging.WARNING and record.name not in _UNRELATED_LOGGERS
+        if record.levelno >= logging.WARNING and record.name.startswith(_LIGHT_LOGGERS)
     ]
     assert warnings == []
 
