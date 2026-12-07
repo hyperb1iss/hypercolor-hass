@@ -15,6 +15,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, Supp
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv, selector, service as service_helper
 
+from .color import rgb_to_hex
 from .const import DOMAIN
 from .models import ActiveEffect
 from .runtime_data import HypercolorRuntimeData, loaded_entry
@@ -81,6 +82,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 vol.Optional("r"): vol.All(int, vol.Range(min=0, max=255)),
                 vol.Optional("g"): vol.All(int, vol.Range(min=0, max=255)),
                 vol.Optional("b"): vol.All(int, vol.Range(min=0, max=255)),
+                vol.Optional("zone_id"): cv.string,
             }
         ),
     )
@@ -324,6 +326,7 @@ async def _set_color(call: ServiceCall) -> None:
         lambda: runtime.client.apply_effect(
             "solid_color",
             controls={"color": color},
+            zone=call.data.get("zone_id"),
         )
     )
 
@@ -585,7 +588,7 @@ def _color_value(data: dict[str, Any]) -> str:
     blue = data.get("b")
     if red is None or green is None or blue is None:
         raise HomeAssistantError("hex or r/g/b is required")
-    return f"#{int(red):02x}{int(green):02x}{int(blue):02x}"
+    return rgb_to_hex((int(red), int(green), int(blue)))
 
 
 def _active_effect(

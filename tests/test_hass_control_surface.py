@@ -118,6 +118,16 @@ async def test_master_light_and_presets_drive_the_fake_daemon(
     assert applied["effect_id"] == "solid_color"
     assert applied["controls"]["color"]["kind"] == "color_linear"
     assert applied["controls"]["color"]["value"]["g"] == 1.0
+    assert "zone" not in applied
+
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SET_COLOR,
+        {"hex": "#80ff00", "zone_id": PRIMARY_ZONE_ID},
+        blocking=True,
+    )
+
+    assert fake_daemon.applied_effects[-1] == {**applied, "zone": PRIMARY_ZONE_ID}
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 

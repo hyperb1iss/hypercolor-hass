@@ -294,7 +294,7 @@ with admins: `upload_effect`, `delete_preset`, `apply_layout`, `create_scene`,
 | Service | What it does |
 | --- | --- |
 | `hypercolor.apply_effect` | apply an effect by id, optionally with controls, transition, or an effect-scoped preset id |
-| `hypercolor.set_color` | shortcut for the `solid_color` effect, takes `hex` or `r/g/b` |
+| `hypercolor.set_color` | shortcut for the `solid_color` effect, takes `hex` or `r/g/b`, fills the main zone or one zone with `zone_id` |
 | `hypercolor.set_control` | patch a single control on the running effect's live layer, or on one zone's effect with `zone_id` |
 | `hypercolor.activate_scene` / `deactivate_scene` / `create_scene` / `snapshot_scene` | activate, deactivate, or create a scene, or capture the live scene as a saved one |
 | `hypercolor.set_zone` / `list_zones` / `set_unassigned_behavior` | inspect and configure the live scene's zones |

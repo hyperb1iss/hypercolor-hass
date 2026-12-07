@@ -405,19 +405,28 @@ async def test_registered_list_zones_reads_the_live_scene(hass: HomeAssistant) -
     assert runtime.refreshes == 0
 
 
-async def test_registered_set_color_builds_hex_control(hass: HomeAssistant) -> None:
+@pytest.mark.parametrize(
+    ("target", "zone"),
+    [({}, None), ({"zone_id": "zone-theater"}, "zone-theater")],
+    ids=["main-zone", "named-zone"],
+)
+async def test_registered_set_color_builds_hex_control(
+    hass: HomeAssistant,
+    target: dict[str, str],
+    zone: str | None,
+) -> None:
     runtime = _Runtime()
     entry = _entry(hass, runtime)
 
     await hass.services.async_call(
         DOMAIN,
         SERVICE_SET_COLOR,
-        {CONF_CONFIG_ENTRY_ID: entry.entry_id, "r": 128, "g": 255, "b": 0},
+        {CONF_CONFIG_ENTRY_ID: entry.entry_id, "r": 128, "g": 255, "b": 0, **target},
         blocking=True,
     )
 
     assert runtime.client.calls == [
-        ("apply_effect", ("solid_color",), {"controls": {"color": "#80ff00"}})
+        ("apply_effect", ("solid_color",), {"controls": {"color": "#80ff00"}, "zone": zone})
     ]
 
 
