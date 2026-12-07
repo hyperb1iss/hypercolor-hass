@@ -45,6 +45,7 @@ class FakeHypercolorDaemon:
         self.brightness = 0.8
         self.zone_brightness = 1.0
         self.zone_enabled = True
+        self.zone_locked = False
         self.control_values: dict[str, Any] = {
             "speed": payloads.envelope(60.0),
             "brightness": payloads.envelope(80.0),
@@ -163,6 +164,7 @@ class FakeHypercolorDaemon:
         self.active_preset_id = str(body["preset_id"]) if body.get("preset_id") else None
         self.paused = False
         self.zone_enabled = True
+        self.zone_locked = False
         self.control_values = _stored_controls(controls)
         applied: AppliedEffect = {"effect_id": effect_id, "controls": _scalar_controls(controls)}
         if zone := body.get("zone"):
@@ -181,6 +183,7 @@ class FakeHypercolorDaemon:
         self.active_preset_id = preset_id
         self.paused = False
         self.zone_enabled = True
+        self.zone_locked = False
         self.control_values = _stored_controls(controls)
         applied: AppliedEffect = {
             "effect_id": effect_id,
@@ -193,6 +196,10 @@ class FakeHypercolorDaemon:
         return self._ok(self._apply_response())
 
     async def patch_layer_controls(self, request: web.Request) -> web.Response:
+        if self.zone_locked:
+            return web.json_response(
+                {"error": {"code": "conflict", "message": "the scene is locked"}}, status=409
+            )
         body = await _json_body(request)
         controls = dict(body.get("values") or {})
         self.control_values.update(_stored_controls(controls))

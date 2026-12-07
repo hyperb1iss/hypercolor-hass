@@ -308,6 +308,28 @@ async def test_dragging_the_color_wheel_loads_the_effect_once(
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
+async def test_a_color_lands_on_a_zone_that_shows_a_locked_scene(
+    hass: HomeAssistant,
+    fake_daemon: FakeHypercolorDaemon,
+) -> None:
+    entry = await setup_entry(hass, port=fake_daemon.port)
+    await _turn_on(hass, rgb_color=(255, 0, 0))
+    fake_daemon.zone_locked = True
+    calls = record_zone_writes(entry)
+
+    for rgb_color in (PURPLE, (255, 255, 0)):
+        await _turn_on(hass, rgb_color=rgb_color)
+
+    assert [call[0] for call in calls] == [
+        "patch_layer_controls",
+        "apply_effect",
+        "patch_layer_controls",
+    ]
+    assert calls[1] == APPLY_PURPLE
+    assert _zone_light(hass).attributes["rgb_color"] == (255, 255, 0)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
 async def test_colors_come_back_exactly_as_they_were_sent(
     hass: HomeAssistant,
     fake_daemon: FakeHypercolorDaemon,
