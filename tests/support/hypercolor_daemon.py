@@ -159,11 +159,11 @@ class FakeHypercolorDaemon:
         body = await _json_body(request)
         effect_id = request.match_info["effect_id"]
         controls = dict(body.get("controls") or {})
-        self.active_effect_id = effect_id
+        self.active_effect_id = payloads.resolve_effect_id(effect_id)
         self.active_preset_id = str(body["preset_id"]) if body.get("preset_id") else None
         self.paused = False
         self.zone_enabled = True
-        self.control_values.update(controls)
+        self.control_values = _stored_controls(controls)
         applied: AppliedEffect = {"effect_id": effect_id, "controls": _scalar_controls(controls)}
         if zone := body.get("zone"):
             applied["zone"] = str(zone)
@@ -181,7 +181,7 @@ class FakeHypercolorDaemon:
         self.active_preset_id = preset_id
         self.paused = False
         self.zone_enabled = True
-        self.control_values.update(controls)
+        self.control_values = _stored_controls(controls)
         applied: AppliedEffect = {
             "effect_id": effect_id,
             "controls": _scalar_controls(controls),
@@ -195,7 +195,7 @@ class FakeHypercolorDaemon:
     async def patch_layer_controls(self, request: web.Request) -> web.Response:
         body = await _json_body(request)
         controls = dict(body.get("values") or {})
-        self.control_values.update(controls)
+        self.control_values.update(_stored_controls(controls))
         self.control_updates.append(
             {
                 "zone": request.match_info["zone"],
@@ -302,6 +302,22 @@ class FakeHypercolorDaemon:
                 },
             }
         )
+
+
+def _stored_controls(controls: dict[str, Any]) -> dict[str, Any]:
+    """Keep colors as the daemon does, in 32-bit floats."""
+    return {
+        key: {
+            "kind": "color_linear",
+            "value": {
+                channel: struct.unpack("<f", struct.pack("<f", level))[0]
+                for channel, level in value["value"].items()
+            },
+        }
+        if isinstance(value, dict) and value.get("kind") == "color_linear"
+        else value
+        for key, value in controls.items()
+    }
 
 
 def _scalar_controls(controls: dict[str, Any]) -> dict[str, Any]:

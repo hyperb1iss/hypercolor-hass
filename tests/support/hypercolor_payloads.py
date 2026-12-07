@@ -33,10 +33,15 @@ COVER_PATH = "/api/v1/effects/{effect_id}/cover?v=" + COVER_VERSION
 HA_COVER_PATH = "/api/hypercolor/cover/{effect_id}?v=" + COVER_VERSION[:16]
 COVER_BYTES = b"RIFF\x1a\x00\x00\x00WEBPVP8 test cover"
 
-# The daemon ships some effects, Solid Color among them, with no cover art.
-EFFECTS_WITHOUT_ART = frozenset({"solid_color"})
+# What a daemon lists Solid Color as. "solid_color" is only a name that its
+# routes accept in place of the id; no catalog or scene ever reports it.
+SOLID_COLOR_ID = "4a4da9e5-5c02-4434-afa7-09adc7034bb7"
+WHITE = {"kind": "color_linear", "value": {"r": 1.0, "g": 1.0, "b": 1.0, "a": 1.0}}
 
-_EFFECT_NAMES = {"rainbow": "Rainbow", "solid_color": "Solid Color"}
+# The daemon ships some effects, Solid Color among them, with no cover art.
+EFFECTS_WITHOUT_ART = frozenset({SOLID_COLOR_ID})
+
+_EFFECT_NAMES = {"rainbow": "Rainbow", SOLID_COLOR_ID: "Solid Color"}
 
 
 def effects() -> list[JsonObject]:
@@ -57,7 +62,7 @@ def effects() -> list[JsonObject]:
         ),
         minimal(
             EffectSummary,
-            id="solid_color",
+            id=SOLID_COLOR_ID,
             name="Solid Color",
             description="Test solid color",
             author="Hypercolor",
@@ -72,6 +77,28 @@ def effects() -> list[JsonObject]:
 
 
 def effect_detail(effect_id: str) -> JsonObject:
+    controls = [
+        wire_control("speed", "Speed", 50.0),
+        wire_control("brightness", "Brightness", 80.0),
+    ]
+    if effect_id == SOLID_COLOR_ID:
+        controls += [
+            {
+                "id": "pattern",
+                "name": "Pattern",
+                "control_type": "dropdown",
+                "kind": "combobox",
+                "default_value": {"kind": "enum", "value": "Solid"},
+                "labels": ["Solid", "Vertical Split", "Checker"],
+            },
+            {
+                "id": "color",
+                "name": "Primary Color",
+                "control_type": "color_picker",
+                "kind": "color",
+                "default_value": WHITE,
+            },
+        ]
     return minimal(
         EffectDetailResponse,
         id=effect_id,
@@ -84,10 +111,7 @@ def effect_detail(effect_id: str) -> JsonObject:
         version="1.0.0",
         audio_reactive=False,
         tags=["test"],
-        controls=[
-            wire_control("speed", "Speed", 50.0),
-            wire_control("brightness", "Brightness", 80.0),
-        ],
+        controls=controls,
         cover_image_url=(
             None if effect_id in EFFECTS_WITHOUT_ART else COVER_PATH.format(effect_id=effect_id)
         ),
@@ -260,6 +284,19 @@ def diagnostics() -> JsonObject:
 
 def effect_name(effect_id: str) -> str:
     return _EFFECT_NAMES.get(effect_id, effect_id)
+
+
+def resolve_effect_id(id_or_name: str) -> str:
+    """Resolve an effect the way the daemon's routes do: by id, or loosely by name."""
+    wanted = _lookup_key(id_or_name)
+    return next(
+        (known for known, name in _EFFECT_NAMES.items() if _lookup_key(name) == wanted),
+        id_or_name,
+    )
+
+
+def _lookup_key(value: str) -> str:
+    return "".join(character for character in value.lower() if character.isalnum())
 
 
 def envelope(value: Any) -> JsonObject:

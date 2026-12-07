@@ -75,3 +75,34 @@ async def test_real_daemon_zone_lights_carry_art_and_a_live_preview(
         report["frame_bytes"] = len(frame.content)
         print(report)
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.e2e
+@pytest.mark.skipif(
+    os.environ.get("HYPERCOLOR_HASS_REAL_E2E") != "1",
+    reason="set HYPERCOLOR_HASS_REAL_E2E=1 to use a running local daemon",
+)
+async def test_real_daemon_zone_lights_offer_color(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    socket_enabled: None,
+) -> None:
+    """Read-only: the daemon's own Solid Color is what gives zone lights color."""
+    entry = await setup_entry(
+        hass,
+        host=os.environ.get("HYPERCOLOR_HOST", "127.0.0.1"),
+        port=int(os.environ.get("HYPERCOLOR_PORT", "9420")),
+    )
+
+    zones = [state for state in hass.states.async_all("light") if "zone_id" in state.attributes]
+    assert zones
+    for zone in zones:
+        attributes = zone.attributes
+        assert attributes["supported_color_modes"] == ["rgb"]
+        assert (attributes["color_mode"] == "rgb") is (attributes["rgb_color"] is not None)
+        if attributes["rgb_color"] is not None:
+            assert attributes["effect"] == "Solid Color"
+        print(
+            {key: attributes[key] for key in ("effect", "color_mode", "rgb_color", "brightness")}
+        )
+    assert await hass.config_entries.async_unload(entry.entry_id)

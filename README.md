@@ -127,6 +127,7 @@ uses that product and instance name for its entity namespace:
 | Entity | Type | Purpose |
 | --- | --- | --- |
 | `light.hypercolor_hyperia` | light | pause or resume output, set brightness, and pick effects |
+| `light.hypercolor_hyperia_<zone>` | light | turn one zone on or off, and set its brightness, color, and effect (see [Zone lights](#zone-lights)) |
 | `binary_sensor.hypercolor_hyperia_connected` | binary_sensor | live connectivity to the daemon |
 | `sensor.hypercolor_hyperia_active_effect` | sensor | display name of the running effect |
 | `select.hypercolor_hyperia_scene` | select | activate a scene |
@@ -147,10 +148,36 @@ the separate, destructive action that empties the live scene's zones.
 
 Every zone of the live scene that drives lights gets its own light, named after the
 zone: `light.hypercolor_hyperia_theater` for a zone called Theater. It sets that
-zone's brightness, turns the zone on or off, and picks the zone's effect, without
-touching the rest of the rig. A zone's effect is its topmost layer that covers the
-whole zone; an overlay scoped to a few outputs (a keyboard's reactive layer, a
+zone's brightness, turns the zone on or off, and picks the zone's effect or color,
+without touching the rest of the rig. A zone's effect is its topmost layer that covers
+the whole zone; an overlay scoped to a few outputs (a keyboard's reactive layer, a
 screen's face) never counts.
+
+A color works the way it does on any other light, from the color wheel, a voice
+assistant, or an action:
+
+```yaml
+action: light.turn_on
+target:
+  entity_id: light.hypercolor_hyperia_theater
+data:
+  color_name: purple
+  brightness_pct: 60
+```
+
+The zone switches to Hypercolor's Solid Color effect in that color, and `effect` says
+so. Picking another color while it is solid recolors it in place. Brightness stays the
+zone's own setting and never changes the color.
+
+| The zone is showing | `effect` | `color_mode` | `rgb_color` |
+| --- | --- | --- | --- |
+| one color | `Solid Color` | `rgb` | that color |
+| any other effect, or a Solid Color split or checker pattern | the effect's name | `brightness` | `null` |
+| nothing, because it has no effect | `null` | `unknown` | `null` |
+
+When one call names both an effect and a color, the effect wins, unless the effect is
+Solid Color, which takes the color. A daemon whose catalog has no Solid Color effect
+gets zone lights without color.
 
 Each zone light describes the effect that zone is running, so a room card needs
 nothing but the one entity:

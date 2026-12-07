@@ -14,7 +14,7 @@ pytest_plugins = ("tests.support.fixtures",)
 EVENING_UNIQUE_ID = "srv_e2e:scene:scene-evening"
 PARTY_UNIQUE_ID = "srv_e2e:scene:scene-party"
 RAINBOW_UNIQUE_ID = "srv_e2e:effect:rainbow"
-SOLID_COLOR_UNIQUE_ID = "srv_e2e:effect:solid_color"
+SOLID_COLOR_UNIQUE_ID = f"srv_e2e:effect:{payloads.SOLID_COLOR_ID}"
 
 
 async def test_scene_platform_publishes_every_scene_and_effect(
@@ -74,8 +74,8 @@ async def test_activating_an_effect_scene_applies_that_effect(
         blocking=True,
     )
 
-    assert fake_daemon.applied_effects == [{"effect_id": "solid_color", "controls": {}}]
-    assert fake_daemon.active_effect_id == "solid_color"
+    assert fake_daemon.applied_effects == [{"effect_id": payloads.SOLID_COLOR_ID, "controls": {}}]
+    assert fake_daemon.active_effect_id == payloads.SOLID_COLOR_ID
     assert fake_daemon.activated_scenes == []
     assert await hass.config_entries.async_unload(entry.entry_id)
 
