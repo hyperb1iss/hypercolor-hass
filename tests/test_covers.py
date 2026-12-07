@@ -9,7 +9,12 @@ from homeassistant.core import HomeAssistant
 from custom_components.hypercolor.covers import cover_path
 from tests.support.hass import setup_entry
 from tests.support.hypercolor_daemon import FakeHypercolorDaemon
-from tests.support.hypercolor_payloads import COVER_BYTES, COVER_PATH, HA_COVER_PATH
+from tests.support.hypercolor_payloads import (
+    COVER_BYTES,
+    COVER_PATH,
+    HA_COVER_PATH,
+    SOLID_COLOR_ID,
+)
 
 pytest_plugins = ("tests.support.fixtures",)
 
@@ -27,7 +32,7 @@ def test_cover_path_is_a_home_assistant_path_stamped_with_the_art_version() -> N
 
 @pytest.mark.parametrize("daemon_cover_url", [None, "", 0])
 def test_cover_path_is_none_for_an_effect_without_art(daemon_cover_url: object) -> None:
-    assert cover_path("solid_color", daemon_cover_url) is None
+    assert cover_path(SOLID_COLOR_ID, daemon_cover_url) is None
 
 
 async def test_cover_view_relays_the_daemons_art_without_a_login(
@@ -65,7 +70,7 @@ async def test_cover_view_relays_the_daemons_art_without_a_login(
 @pytest.mark.parametrize(
     "path",
     [
-        "/api/hypercolor/cover/solid_color",
+        f"/api/hypercolor/cover/{SOLID_COLOR_ID}",
         "/api/hypercolor/cover/not-an-effect",
         "/api/hypercolor/cover/9fccf8f8-5bc9-47e2-abde-f18d00733146",
     ],

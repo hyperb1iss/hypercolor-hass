@@ -20,7 +20,7 @@ from custom_components.hypercolor.const import (
 from hypercolor.models import SceneDocument
 from tests.support.hass import activate_entry, first_state, setup_entry
 from tests.support.hypercolor_daemon import FakeHypercolorDaemon
-from tests.support.hypercolor_payloads import PRIMARY_ZONE_ID, scene_document
+from tests.support.hypercolor_payloads import PRIMARY_ZONE_ID, SOLID_COLOR_ID, scene_document
 
 pytest_plugins = ("tests.support.fixtures",)
 
@@ -64,7 +64,7 @@ async def test_unavailable_zone_publishes_presence_and_light_capabilities(
         assert unavailable.state == "unavailable"
         assert unavailable.attributes["zone_id"] == PRIMARY_ZONE_ID
         assert unavailable.attributes["role"] == (None if absent else "primary")
-        assert unavailable.attributes["supported_color_modes"] == ["brightness"]
+        assert unavailable.attributes["supported_color_modes"] == ["rgb"]
         assert unavailable.attributes["supported_features"] == LightEntityFeature.EFFECT
 
         if absent:
@@ -392,7 +392,7 @@ async def test_selecting_effect_while_paused_uses_effect_apply_wake(
         blocking=True,
     )
 
-    assert fake_daemon.active_effect_id == "solid_color"
+    assert fake_daemon.active_effect_id == SOLID_COLOR_ID
     assert fake_daemon.paused is False
     assert fake_daemon.resume_requests == 0
     assert await hass.config_entries.async_unload(entry.entry_id)

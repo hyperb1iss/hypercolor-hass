@@ -145,6 +145,15 @@ class ActiveEffect:
         controls = self.detail.controls
         return () if isinstance(controls, Unset) else tuple(controls)
 
+    def control_value(self, control_id: str) -> Any:
+        """A control's live value, or its default while the layer leaves it unset."""
+        if control_id in self.control_values:
+            return self.control_values[control_id]
+        return next(
+            (control.default_value for control in self.controls if control.id == control_id),
+            None,
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class HypercolorState:

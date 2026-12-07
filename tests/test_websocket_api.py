@@ -7,7 +7,7 @@ from homeassistant.core import HomeAssistant
 
 from tests.support.hass import setup_entry
 from tests.support.hypercolor_daemon import FakeHypercolorDaemon
-from tests.support.hypercolor_payloads import HA_COVER_PATH
+from tests.support.hypercolor_payloads import HA_COVER_PATH, SOLID_COLOR_ID
 
 pytest_plugins = ("tests.support.fixtures",)
 
@@ -40,7 +40,7 @@ async def test_catalog_lists_every_effect_for_a_non_admin_user(
                 "cover": HA_COVER_PATH.format(effect_id="rainbow"),
             },
             {
-                "id": "solid_color",
+                "id": SOLID_COLOR_ID,
                 "name": "Solid Color",
                 "category": "utility",
                 "tags": ["test"],

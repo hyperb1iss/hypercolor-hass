@@ -11,7 +11,12 @@ from custom_components.hypercolor.services import (
 from tests.support import hypercolor_payloads as payloads
 from tests.support.hass import first_state, setup_entry
 from tests.support.hypercolor_daemon import FakeHypercolorDaemon
-from tests.support.hypercolor_payloads import HA_COVER_PATH, PRIMARY_LAYER_ID, PRIMARY_ZONE_ID
+from tests.support.hypercolor_payloads import (
+    HA_COVER_PATH,
+    PRIMARY_LAYER_ID,
+    PRIMARY_ZONE_ID,
+    SOLID_COLOR_ID,
+)
 
 pytest_plugins = ("tests.support.fixtures",)
 
@@ -95,7 +100,7 @@ async def test_master_light_and_presets_drive_the_fake_daemon(
     )
 
     assert fake_daemon.applied_effects[-1] == {
-        "effect_id": "solid_color",
+        "effect_id": SOLID_COLOR_ID,
         "controls": {},
     }
 
@@ -113,6 +118,16 @@ async def test_master_light_and_presets_drive_the_fake_daemon(
     assert applied["effect_id"] == "solid_color"
     assert applied["controls"]["color"]["kind"] == "color_linear"
     assert applied["controls"]["color"]["value"]["g"] == 1.0
+    assert "zone" not in applied
+
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SET_COLOR,
+        {"hex": "#80ff00", "zone_id": PRIMARY_ZONE_ID},
+        blocking=True,
+    )
+
+    assert fake_daemon.applied_effects[-1] == {**applied, "zone": PRIMARY_ZONE_ID}
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -121,7 +136,7 @@ async def test_zone_light_patches_the_live_zone(
     enable_custom_integrations: None,
     fake_daemon: FakeHypercolorDaemon,
 ) -> None:
-    fake_daemon.active_effect_id = "solid_color"
+    fake_daemon.active_effect_id = SOLID_COLOR_ID
     entry = await setup_entry(hass, port=fake_daemon.port)
 
     zone = first_state(
@@ -130,7 +145,7 @@ async def test_zone_light_patches_the_live_zone(
     assert zone.state == "on"
     assert zone.attributes["role"] == "primary"
     assert zone.attributes["scene_id"] == "default"
-    assert zone.attributes["effect_id"] == "solid_color"
+    assert zone.attributes["effect_id"] == SOLID_COLOR_ID
     assert zone.attributes["layer_count"] == 1
     assert zone.attributes["member_count"] == 1
 
@@ -173,7 +188,7 @@ async def test_each_zone_light_describes_its_own_effect(
     enable_custom_integrations: None,
     fake_daemon: FakeHypercolorDaemon,
 ) -> None:
-    theater = payloads.zone("solid_color", {"speed": 15.0}, None)
+    theater = payloads.zone(SOLID_COLOR_ID, {"speed": 15.0}, None)
     theater["id"] = "zone-theater"
     theater["name"] = "Theater"
     theater["role"] = "custom"

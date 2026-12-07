@@ -5,6 +5,7 @@ from typing import Any
 from homeassistant.components.light import (
     ATTR_BRIGHTNESS,
     ATTR_EFFECT,
+    ATTR_RGB_COLOR,
     ColorMode,
     LightEntity,
     LightEntityFeature,
@@ -24,6 +25,13 @@ from hypercolor.models import (
 )
 
 from .brightness import daemon_to_ha, fraction_to_ha, ha_to_daemon, ha_to_fraction
+from .color import (
+    SOLID_COLOR_CONTROL,
+    SOLID_COLOR_EFFECT_ID,
+    RgbColor,
+    rgb_to_hex,
+    solid_color,
+)
 from .const import DOMAIN
 from .entity import (
     HypercolorDeviceEntity,
@@ -213,7 +221,6 @@ class HypercolorDeviceLight(HypercolorDeviceEntity, LightEntity):
 
 
 class HypercolorZoneLight(HypercolorEntity, LightEntity):
-    _attr_color_mode = ColorMode.BRIGHTNESS
     _attr_has_entity_name = True
     _attr_supported_features = LightEntityFeature.EFFECT
 
@@ -222,7 +229,6 @@ class HypercolorZoneLight(HypercolorEntity, LightEntity):
         runtime = entry.runtime_data
         self._zone_id = zone_id
         self._attr_device_info = hub_device_info(runtime, entry.data)
-        self._attr_supported_color_modes = {ColorMode.BRIGHTNESS}
         self._attr_unique_id = f"{runtime.server.instance_id}:zone:{zone_id}"
 
     async def async_added_to_hass(self) -> None:
@@ -256,6 +262,32 @@ class HypercolorZoneLight(HypercolorEntity, LightEntity):
     @property
     def brightness(self) -> int | None:
         return fraction_to_ha(zone.brightness) if (zone := self._zone) is not None else None
+
+    @property
+    def supported_color_modes(self) -> set[ColorMode]:
+        # RGB carries brightness with it. Home Assistant refuses BRIGHTNESS
+        # beside any other mode in this set.
+        return {ColorMode.RGB} if self._supports_color else {ColorMode.BRIGHTNESS}
+
+    @property
+    def color_mode(self) -> ColorMode:
+        """RGB exactly while the zone shows one color.
+
+        Home Assistant lets a color light report BRIGHTNESS only while it
+        names an effect. A lit zone with no effect at all has neither, which
+        leaves UNKNOWN.
+        """
+        if self.rgb_color is not None:
+            return ColorMode.RGB
+        if self._supports_color and self._effect_layer is None:
+            return ColorMode.UNKNOWN
+        return ColorMode.BRIGHTNESS
+
+    @property
+    def rgb_color(self) -> RgbColor | None:
+        if not self._supports_color:
+            return None
+        return solid_color(self.snapshot.state.zone_effect(self._zone_id))
 
     @property
     def is_on(self) -> bool | None:
@@ -307,22 +339,47 @@ class HypercolorZoneLight(HypercolorEntity, LightEntity):
             ha_to_fraction(int(kwargs[ATTR_BRIGHTNESS])) if ATTR_BRIGHTNESS in kwargs else None
         )
         effect = kwargs.get(ATTR_EFFECT)
+        rgb_color = kwargs.get(ATTR_RGB_COLOR)
 
         async def operation() -> None:
             client = self._runtime.client
-            if brightness is not None or not self.is_on:
+            effect_id = self.snapshot.catalog.effects.resolve(str(effect)) if effect else None
+            # An effect wins over a color sent with it, except Solid Color,
+            # which takes it: restoring a solid zone from a Home Assistant
+            # scene sends both.
+            fill = rgb_color is not None and effect_id in {None, SOLID_COLOR_EFFECT_ID}
+            # Applying an effect switches the zone on. Enabling it first would
+            # light the zone with the effect it was turned off with.
+            enable = effect_id is None and not fill and not self.is_on
+            if brightness is not None or enable:
                 await client.update_zone(
                     self._zone_id,
                     brightness=brightness,
-                    enabled=True if not self.is_on else None,
+                    enabled=True if enable else None,
                 )
-            if effect:
-                await client.apply_effect(
-                    self.snapshot.catalog.effects.resolve(str(effect)),
-                    zone=self._zone_id,
-                )
+            if fill:
+                await self._async_fill(rgb_color)
+            elif effect_id is not None:
+                await client.apply_effect(effect_id, zone=self._zone_id)
 
         await self._runtime.async_mutate(operation)
+
+    async def _async_fill(self, rgb_color: RgbColor) -> None:
+        """Show one color, recoloring in place while the zone already shows one.
+
+        Dragging a color wheel sends a stream of these, and applying would
+        load the effect again for each.
+        """
+        controls = {SOLID_COLOR_CONTROL: rgb_to_hex(rgb_color)}
+        layer = self._effect_layer
+        if self.is_on and self.rgb_color is not None and layer is not None:
+            await self._runtime.client.patch_layer_controls(
+                self._zone_id, layer.layer_id, controls
+            )
+        else:
+            await self._runtime.client.apply_effect(
+                SOLID_COLOR_EFFECT_ID, controls=controls, zone=self._zone_id
+            )
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         async def operation() -> None:
@@ -333,6 +390,10 @@ class HypercolorZoneLight(HypercolorEntity, LightEntity):
     @property
     def _zone(self) -> ZoneResource | None:
         return self.snapshot.state.zone(self._zone_id)
+
+    @property
+    def _supports_color(self) -> bool:
+        return SOLID_COLOR_EFFECT_ID in self.snapshot.catalog.effects.by_id
 
     @property
     def _preview_entity_id(self) -> str | None:
