@@ -162,6 +162,7 @@ class FakeHypercolorDaemon:
         self.active_effect_id = effect_id
         self.active_preset_id = str(body["preset_id"]) if body.get("preset_id") else None
         self.paused = False
+        self.zone_enabled = True
         self.control_values.update(controls)
         applied: AppliedEffect = {"effect_id": effect_id, "controls": _scalar_controls(controls)}
         if zone := body.get("zone"):
@@ -179,6 +180,7 @@ class FakeHypercolorDaemon:
         self.active_effect_id = effect_id
         self.active_preset_id = preset_id
         self.paused = False
+        self.zone_enabled = True
         self.control_values.update(controls)
         applied: AppliedEffect = {
             "effect_id": effect_id,

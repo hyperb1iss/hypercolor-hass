@@ -310,11 +310,14 @@ class HypercolorZoneLight(HypercolorEntity, LightEntity):
 
         async def operation() -> None:
             client = self._runtime.client
-            if brightness is not None or not self.is_on:
+            # Applying an effect switches the zone on. Enabling it first would
+            # light the zone with the effect it was turned off with.
+            enable = not effect and not self.is_on
+            if brightness is not None or enable:
                 await client.update_zone(
                     self._zone_id,
                     brightness=brightness,
-                    enabled=True if not self.is_on else None,
+                    enabled=True if enable else None,
                 )
             if effect:
                 await client.apply_effect(
