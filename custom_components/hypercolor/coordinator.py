@@ -180,8 +180,10 @@ class HypercolorCoordinator(DataUpdateCoordinator[HypercolorSnapshot]):
         elif delay_s <= 0:
             async_create_unavailable_issue(self.hass, self.config_entry.entry_id)
         else:
-            self.unavailable_task = self.hass.async_create_task(
+            self.unavailable_task = self.config_entry.async_create_background_task(
+                self.hass,
                 self._create_unavailable_issue_after(delay_s),
+                name="hypercolor.unavailable_issue",
             )
 
     async def _create_unavailable_issue_after(self, delay_s: float) -> None:
