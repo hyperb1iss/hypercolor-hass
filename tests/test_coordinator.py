@@ -5,13 +5,16 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from hypercolor.websocket import EventMessage, MetricsMessage, SpectrumData
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 from websockets.datastructures import Headers
 from websockets.exceptions import InvalidStatus
 from websockets.http11 import Response
 
 from custom_components.hypercolor import coordinator as coordinator_module
+from custom_components.hypercolor.const import CONF_UNAVAILABLE_AFTER_S, DOMAIN
 from custom_components.hypercolor.coordinator import (
     HypercolorCoordinator,
     _mark_disconnected,
@@ -317,6 +320,34 @@ async def test_sdk_failure_waits_for_shared_unavailable_deadline(monkeypatch) ->
     assert created_issues == []
 
 
+async def test_pending_unavailable_issue_does_not_hold_home_assistant_shutdown(
+    hass: HomeAssistant,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, options={CONF_UNAVAILABLE_AFTER_S: 30})
+    entry.add_to_hass(hass)
+    state = ConnectionState()
+    state.set_connected(ConnectionSource.SNAPSHOT)
+
+    async def unused_loader(_previous: HypercolorSnapshot | None) -> HypercolorSnapshot:
+        raise AssertionError("the snapshot is never loaded here")
+
+    coordinator = HypercolorCoordinator(
+        hass,
+        config_entry=entry,
+        loader=unused_loader,
+        connection_state=state,
+    )
+    coordinator.mark_disconnected(ConnectionSource.SNAPSHOT, ConnectionError("daemon gone"))
+    unavailable_task = coordinator.unavailable_task
+    assert unavailable_task is not None
+
+    await hass.async_stop()
+
+    assert unavailable_task.cancelled()
+    assert "still running after final writes shutdown stage" not in caplog.text
+
+
 async def test_unexpected_loader_bug_does_not_poison_connection_health() -> None:
     state = ConnectionState()
     state.set_connected(ConnectionSource.SNAPSHOT)
@@ -518,10 +549,13 @@ def _repair_coordinator(
     unavailable_after_s: int,
 ) -> HypercolorCoordinator:
     coordinator: Any = object.__new__(HypercolorCoordinator)
-    coordinator.hass = SimpleNamespace(async_create_task=asyncio.create_task)
+    coordinator.hass = SimpleNamespace()
     coordinator.config_entry = SimpleNamespace(
         entry_id="entry-1",
         options={"unavailable_after_s": unavailable_after_s},
+        async_create_background_task=lambda _hass, target, name: asyncio.create_task(
+            target, name=name
+        ),
     )
     coordinator._connection_state = state
     coordinator.unavailable_task = None
