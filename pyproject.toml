@@ -23,7 +23,7 @@ classifiers = [
     "Private :: Do Not Upload",
 ]
 dependencies = [
-    "hypercolor>=0.10.0,<0.11.0",
+    "hypercolor>=0.11.0,<0.12.0",
 ]
 
 [dependency-groups]
