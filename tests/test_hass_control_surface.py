@@ -192,12 +192,14 @@ async def test_each_zone_light_describes_its_own_effect(
     theater["id"] = "zone-theater"
     theater["name"] = "Theater"
     theater["role"] = "custom"
+    theater["scene"] = {"id": "scene-evening", "name": "Evening"}
     fake_daemon.extra_zones.append(theater)
     entry = await setup_entry(hass, port=fake_daemon.port)
 
     studio = first_state(
         hass, "light", lambda state: state.attributes.get("zone_id") == PRIMARY_ZONE_ID
     )
+    assert studio.attributes["scene_id"] == "default"
     assert studio.attributes["effect"] == "Rainbow"
     assert studio.attributes["effect_description"] == "Test rainbow"
     assert studio.attributes["effect_category"] == "ambient"
@@ -219,6 +221,7 @@ async def test_each_zone_light_describes_its_own_effect(
     theater_light = first_state(
         hass, "light", lambda state: state.attributes.get("zone_id") == "zone-theater"
     )
+    assert theater_light.attributes["scene_id"] == "scene-evening"
     assert theater_light.attributes["effect"] == "Solid Color"
     assert theater_light.attributes["effect_description"] == "Test solid color"
     assert theater_light.attributes["effect_category"] == "utility"

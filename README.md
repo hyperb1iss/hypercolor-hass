@@ -184,7 +184,7 @@ nothing but the one entity:
 
 | Attribute | Meaning |
 | --- | --- |
-| `zone_id` / `role` / `scene_id` | which zone this is, and the scene it belongs to |
+| `zone_id` / `role` / `scene_id` | which zone this is and which scene it currently shows |
 | `effect` / `effect_id` / `preset_id` | the zone's effect and the preset it was applied from |
 | `effect_description` / `effect_category` / `effect_tags` / `effect_audio_reactive` | catalog metadata for the zone's effect (`effect_publisher` and `effect_version` too) |
 | `effect_controls` | the zone's own controls with their live values, in the same shape as the master light's |
