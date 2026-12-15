@@ -265,10 +265,8 @@ def _cleanup_stale_zone_entities(
 ) -> None:
     """Prune zone lights and preview cameras whose zones no longer exist.
 
-    Zone ids are per-scene UUIDs, so zone churn would otherwise grow the
-    registry without bound. Pruning happens at setup only; mid-session
-    scene switches leave entities unavailable rather than yanking them
-    out from under dashboards.
+    Prune only at setup. If a zone disappears while Home Assistant is
+    running, keep its entities on dashboards and mark them unavailable.
     """
     entity_registry = er.async_get(hass)
     runtime = entry.runtime_data
