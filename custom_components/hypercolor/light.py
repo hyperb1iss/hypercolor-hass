@@ -320,6 +320,7 @@ class HypercolorZoneLight(HypercolorEntity, LightEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         zone = self._zone
         layer = self._effect_layer
+        scene = zone.scene if zone is not None else None
         running = self.snapshot.state.zone_effect(self._zone_id)
         summary = (
             self.snapshot.catalog.effects.by_id.get(layer.effect_id) if layer is not None else None
@@ -329,7 +330,7 @@ class HypercolorZoneLight(HypercolorEntity, LightEntity):
             "preset_id": layer.preset_id if layer is not None else None,
             "layer_count": len(zone.layers) if zone is not None else None,
             "member_count": len(zone.members) if zone is not None else None,
-            "scene_id": self.snapshot.state.scene.id,
+            "scene_id": scene.id if scene else self.snapshot.state.scene.id,
             **effect_metadata(summary),
             "effect_controls": effect_controls_payload(running),
             "effect_image": running.cover_image_url if running is not None else None,

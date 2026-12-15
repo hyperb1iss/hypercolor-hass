@@ -146,9 +146,9 @@ the separate, destructive action that empties the live scene's zones.
 
 ### Zone lights
 
-Every zone of the live scene that drives lights gets its own light, named after the
-zone: `light.hypercolor_hyperia_theater` for a zone called Theater. It sets that
-zone's brightness, turns the zone on or off, and picks the zone's effect or color,
+Each lighting zone gets its own light. For example, the Theater zone gets
+`light.hypercolor_hyperia_theater`. With Hypercolor 0.11, the light keeps its identity
+when scenes change. You can set its brightness, power, effect or color
 without touching the rest of the rig. A zone's effect is its topmost layer that covers
 the whole zone; an overlay scoped to a few outputs (a keyboard's reactive layer, a
 screen's face) never counts.
@@ -184,7 +184,7 @@ nothing but the one entity:
 
 | Attribute | Meaning |
 | --- | --- |
-| `zone_id` / `role` / `scene_id` | which zone this is, and the scene it belongs to |
+| `zone_id` / `role` / `scene_id` | which zone this is and which scene it currently shows |
 | `effect` / `effect_id` / `preset_id` | the zone's effect and the preset it was applied from |
 | `effect_description` / `effect_category` / `effect_tags` / `effect_audio_reactive` | catalog metadata for the zone's effect (`effect_publisher` and `effect_version` too) |
 | `effect_controls` | the zone's own controls with their live values, in the same shape as the master light's |

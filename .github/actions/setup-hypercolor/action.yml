@@ -5,7 +5,7 @@ inputs:
   hypercolor-ref:
     description: Full Hypercolor client commit SHA
     required: false
-    default: adaeeec6323cb370c0074224b5dec39da64551d7
+    default: 2718d1dace2f06e4713db659ffff564fef8aed70
   hypercolor-token:
     description: Optional token for the Hypercolor repository
     required: false
