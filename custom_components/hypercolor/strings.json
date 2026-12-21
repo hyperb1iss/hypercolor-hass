@@ -137,6 +137,68 @@
       }
     }
   },
+  "services": {
+    "apply_look": {
+      "name": "Apply a look",
+      "description": "Coordinate Hypercolor zones and labeled Home Assistant lights across rooms or floors.",
+      "fields": {
+        "look": {
+          "name": "Look",
+          "description": "Choose a palette and a matching Hypercolor effect."
+        },
+        "area_id": {
+          "name": "Areas",
+          "description": "Include the lights in these areas."
+        },
+        "floor_id": {
+          "name": "Floors",
+          "description": "Include every area on these floors."
+        },
+        "whole_house": {
+          "name": "Whole house",
+          "description": "Include all areas. Leave Areas and Floors empty."
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "Mixed uses effects on zones and static colors on fixtures. Static uses colors throughout. Live targets zones alone."
+        },
+        "preview": {
+          "name": "Preview",
+          "description": "Return the planned commands and skipped lights without changing any lights."
+        },
+        "transition": {
+          "name": "Fade time",
+          "description": "Fade lights that support transitions over this many seconds."
+        },
+        "palette": {
+          "name": "Palette overrides",
+          "description": "Set key, fill or accent to [red, green, blue, brightness percent]. You can also set kelvin, white_pct, back_pct, spark and effect."
+        },
+        "zone_effects": {
+          "name": "Zone effects",
+          "description": "Map each Hypercolor zone light entity ID to an effect name from its effect list."
+        },
+        "restore_after": {
+          "name": "Restore after",
+          "description": "Restore a named look after this many seconds, unless you undo it first."
+        },
+        "remember_as": {
+          "name": "Remember previous lighting",
+          "description": "Name a temporary look so you can restore the previous light states before Home Assistant restarts."
+        }
+      }
+    },
+    "restore_look": {
+      "name": "Restore previous lighting",
+      "description": "Undo a temporary look once. Lights changed since the look was applied stay as they are.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "Use the name you supplied when you applied the look."
+        }
+      }
+    }
+  },
   "issues": {
     "auth_invalid": {
       "title": "Hypercolor API key was rejected",

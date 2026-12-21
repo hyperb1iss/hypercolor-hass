@@ -1,3 +1,63 @@
+apply_look:
+  fields:
+    look:
+      required: true
+      selector:
+        select:
+          options: [ember, aurora, nova, work, chill, movie_night, sleep]
+    area_id:
+      selector:
+        area:
+          multiple: true
+    floor_id:
+      selector:
+        floor:
+          multiple: true
+    whole_house:
+      default: false
+      selector:
+        boolean:
+    mode:
+      default: mixed
+      selector:
+        select:
+          options: [mixed, static, live]
+    preview:
+      default: false
+      selector:
+        boolean:
+    transition:
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 300
+          unit_of_measurement: s
+          mode: box
+    palette:
+      selector:
+        object:
+    zone_effects:
+      selector:
+        object:
+    remember_as:
+      selector:
+        text:
+    restore_after:
+      selector:
+        number:
+          min: 1
+          max: 86400
+          unit_of_measurement: s
+          mode: box
+
+restore_look:
+  fields:
+    name:
+      required: true
+      selector:
+        text:
+
 apply_effect:
   fields:
     config_entry_id:

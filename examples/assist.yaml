@@ -1,0 +1,79 @@
+# Add these scripts to scripts.yaml, reload scripts and expose them to Assist.
+hypercolor_look:
+  alias: Set a lighting look
+  description: >-
+    Preview or apply a look in rooms, on floors or throughout the house.
+    Use whole_house only for an explicit whole house request. Report errors,
+    failures and skipped lights from the result. A preview changes nothing.
+  fields:
+    look:
+      name: Look
+      required: true
+      selector:
+        select:
+          options: [ember, aurora, nova, work, chill, movie_night, sleep]
+    rooms:
+      name: Room names
+      selector:
+        area:
+          multiple: true
+    floor_names:
+      name: Floor names
+      selector:
+        floor:
+          multiple: true
+    whole_house:
+      name: All areas
+      selector:
+        boolean:
+    mode:
+      description: Mixed combines fixture colors and zone effects. Static uses colors. Live targets zones alone.
+      selector:
+        select:
+          options: [mixed, static, live]
+    preview:
+      name: Preview without changing any lights
+      selector:
+        boolean:
+    restore_after:
+      description: Seconds until the previous lighting returns. Supply remember_as too.
+      selector:
+        number:
+          min: 1
+          max: 86400
+          unit_of_measurement: s
+    remember_as:
+      description: Give a temporary look a name to undo it later.
+      selector:
+        text:
+  sequence:
+    - action: hypercolor.apply_look
+      data: >-
+        {% set request = dict(look=look, mode=mode | default('mixed'),
+                              whole_house=whole_house | default(false),
+                              preview=preview | default(false)) %}
+        {% if rooms is defined %}{% set request = dict(request, area_id=rooms) %}{% endif %}
+        {% if floor_names is defined %}{% set request = dict(request, floor_id=floor_names) %}{% endif %}
+        {% if remember_as is defined %}{% set request = dict(request, remember_as=remember_as) %}{% endif %}
+        {% if restore_after is defined %}{% set request = dict(request, restore_after=restore_after) %}{% endif %}
+        {{ request }}
+      response_variable: report
+    - stop: Return the lighting report
+      response_variable: report
+
+hypercolor_restore:
+  alias: Undo a temporary lighting look
+  description: Restore the previous lighting by name, leaving later manual changes alone.
+  fields:
+    name:
+      name: Name used to remember the look
+      required: true
+      selector:
+        text:
+  sequence:
+    - action: hypercolor.restore_look
+      data:
+        name: "{{ name }}"
+      response_variable: report
+    - stop: Return the restoration report
+      response_variable: report

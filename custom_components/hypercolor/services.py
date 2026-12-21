@@ -17,11 +17,14 @@ from homeassistant.helpers import config_validation as cv, selector, service as 
 
 from .color import rgb_to_hex
 from .const import DOMAIN
+from .looks import APPLY_LOOK_SCHEMA, RESTORE_LOOK_SCHEMA, async_apply_look, async_restore_look
 from .models import ActiveEffect
 from .runtime_data import HypercolorRuntimeData, loaded_entry
 
 CONF_CONFIG_ENTRY_ID = "config_entry_id"
 
+SERVICE_APPLY_LOOK = "apply_look"
+SERVICE_RESTORE_LOOK = "restore_look"
 SERVICE_APPLY_EFFECT = "apply_effect"
 SERVICE_SET_COLOR = "set_color"
 SERVICE_SET_CONTROL = "set_control"
@@ -58,6 +61,20 @@ _MAX_EFFECT_SIZE_BYTES = 1024 * 1024
 
 
 def async_setup_services(hass: HomeAssistant) -> None:
+    _register(
+        hass,
+        SERVICE_APPLY_LOOK,
+        async_apply_look,
+        APPLY_LOOK_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    _register(
+        hass,
+        SERVICE_RESTORE_LOOK,
+        async_restore_look,
+        RESTORE_LOOK_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
     _register(
         hass,
         SERVICE_APPLY_EFFECT,

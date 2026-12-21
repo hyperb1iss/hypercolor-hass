@@ -283,9 +283,8 @@ the `hypercolor.set_control` service.
 
 ## 🪄 Services
 
-Nineteen services cover Hypercolor's Home Assistant automation surface. `config_entry_id`
-is optional: leave it out and a service uses the one connected daemon, and name it when
-you run several.
+House looks use Home Assistant areas and can span several daemons. For services
+that target a single daemon, set `config_entry_id` if you have more than one connected.
 
 Choosing effects, presets, colors, and scenes is open to every signed-in user, so a
 family dashboard works for everyone in the house. Services that reshape the rig stay
@@ -294,6 +293,7 @@ with admins: `upload_effect`, `delete_preset`, `apply_layout`, `create_scene`,
 
 | Service | What it does |
 | --- | --- |
+| `hypercolor.apply_look` / `restore_look` | preview or apply a look across areas and floors, then optionally undo it |
 | `hypercolor.apply_effect` | apply an effect by id, optionally with controls, transition, or an effect-scoped preset id |
 | `hypercolor.set_color` | shortcut for the `solid_color` effect, takes `hex` or `r/g/b`, fills the main zone or one zone with `zone_id` |
 | `hypercolor.set_control` | patch a single control on the running effect's live layer, or on one zone's effect with `zone_id` |
@@ -311,6 +311,75 @@ The `services.yaml` ships full schemas, so the dev tools UI shows proper selecto
 every field.
 
 ## 🌊 Recipes
+
+### Coordinate the lights in several rooms
+
+Assign each Hypercolor **zone light** to its own Home Assistant area. The hub's
+area never selects its zones. For ordinary lights, set the area on the light or
+its device and add one role label. Use these label IDs.
+
+| Label | Treatment |
+| --- | --- |
+| `role_key` | Main color, also the default for a zone |
+| `role_fill` | Secondary color |
+| `role_accent` | Accent color |
+| `role_back` | White point and a separate level, or off |
+| `role_spark` | On or off. Label the switch itself to opt a plug in. |
+| `role_path` | Keep passage lights out of looks |
+| `hypercolor_owned` | Skip the native copy of a light driven by Hypercolor |
+
+Give each light one controller. Label any native copies `hypercolor_owned`
+even if they already have a role. Keep passage lights out of zones that run
+effects. The action skips groups, hub and per-device lights, unlabeled native
+lights, and fixtures with conflicting roles.
+
+Start in **Developer tools > Actions** with a preview. Replace the area ID with
+one from your home.
+
+```yaml
+action: hypercolor.apply_look
+data:
+  area_id: [den]
+  look: ember
+  mode: mixed
+  preview: true
+  palette:
+    key: [255, 140, 60, 55]
+    kelvin: 2400
+```
+
+Change `preview` to `false` to send those commands. Each call reads the current
+registry. Use `floor_id: [ground]` to include every area on a floor, or
+`whole_house: true` alone for every area. An empty selection never means the house.
+
+In mixed mode each zone runs the look's effect. Override it with
+`zone_effects: {light.hypercolor_den: Borealis}` using that zone's effect list.
+Use `live` for zones alone or `static` for colors throughout. Native lights take
+RGB and brightness percent, a white point within their range, brightness alone,
+or a simple power command. The optional `transition` is in seconds.
+
+For scripts or agents, request a response and inspect `targets`. Each entry
+reports `planned`, `sent`, `skipped` or `failed`. A sent command means the
+service returned successfully. Check the light's state for confirmation. A
+paused daemon stays paused. No eligible lights or a failed command produces
+an `error` in the response and raises an action error without a response.
+
+To undo a temporary look, add `remember_as: dinner` when applying it. Set
+`restore_after: 1800` for a 30-minute timer or call `hypercolor.restore_look`
+with `name: dinner` from the same account. Home Assistant forgets saved
+looks and timers on restart. Check `remembered` for lights that reported
+their new state in the action's context before their service returned.
+Restore uses the light's brightness, color and effect. Custom effect settings
+and layer stacks need a Hypercolor scene. Temporary looks skip zones without
+exactly one layer. Restore consumes the name once and leaves lights alone if
+their state changed again, including late device updates.
+
+### Give Assist the same actions
+
+Add the [two example scripts](examples/assist.yaml) to `scripts.yaml`, reload
+scripts and expose both to Assist. Try "preview Ember in the den" and "set
+Ember downstairs for 30 minutes and remember it as dinner." A manual
+"undo dinner" cancels the timer.
 
 ### Apply an effect on sunset
 
