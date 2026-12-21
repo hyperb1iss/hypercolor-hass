@@ -356,7 +356,9 @@ In mixed mode each zone runs the look's effect. Override it with
 `zone_effects: {light.hypercolor_den: Borealis}` using that zone's effect list.
 Use `live` for zones alone or `static` for colors throughout. Native lights take
 RGB and brightness percent, a white point within their range, brightness alone,
-or a simple power command. The optional `transition` is in seconds.
+or a simple power command. A light with only on and off turns on at 50% or
+above. The spark role follows the palette's on or off setting. The optional
+`transition` is in seconds.
 
 For scripts or agents, request a response and inspect `targets`. Each entry
 reports `planned`, `sent`, `skipped` or `failed`. A sent command means the
@@ -366,13 +368,24 @@ an `error` in the response and raises an action error without a response.
 
 To undo a temporary look, add `remember_as: dinner` when applying it. Set
 `restore_after: 1800` for a 30-minute timer or call `hypercolor.restore_look`
-with `name: dinner` from the same account. Home Assistant forgets saved
-looks and timers on restart. Check `remembered` for lights that reported
-their new state in the action's context before their service returned.
-Restore uses the light's brightness, color and effect. Custom effect settings
-and layer stacks need a Hypercolor scene. Temporary looks skip zones without
-exactly one layer. Restore consumes the name once and leaves lights alone if
-their state changed again, including late device updates.
+with `name: dinner` from the same account. Check `remembered` for the saved
+lights. If a command fails or a light is unavailable during restore, retry with
+the same name. The response lists the lights left to retry in `remaining`.
+
+Home Assistant saves the previous state of each native light, including lights
+that report updates late. Restore checks the power, brightness and color the
+look requested. It allows for rounding and skips lights showing a different
+setting. Undo nested looks in reverse order.
+
+Hypercolor saves one temporary scene per hub. Removing it reveals the previous
+layers, controls, brightness and power, even for a zone that was off. If you
+adjust a zone's power or brightness, that zone keeps the temporary scene and
+your adjustment. Look for `scene_retained` in the response. Changing the effect
+or color takes the zone off the temporary scene.
+
+Home Assistant forgets names and timers on restart. Hypercolor keeps its
+scenes. To remove one manually, open the hub's scene library and find the
+name from `scene_name` in the action response.
 
 ### Give Assist the same actions
 
@@ -478,8 +491,9 @@ just hass-dev
 ### Release dependency
 
 The integration requires the Hypercolor 0.12 Python client for combined
-brightness and effect changes. Publish that client before distributing the
-integration. The editable checkout supplies it during development.
+brightness and effect changes and revision checks on scene updates. Publish
+that client before distributing the integration. The editable checkout
+supplies it during development.
 
 ### Tight loop
 

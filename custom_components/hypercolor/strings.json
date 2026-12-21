@@ -190,7 +190,7 @@
     },
     "restore_look": {
       "name": "Restore previous lighting",
-      "description": "Undo a temporary look once. Lights changed since the look was applied stay as they are.",
+      "description": "Restore a temporary look, leaving manual changes alone. Retry with the same name if some lights failed or were unavailable.",
       "fields": {
         "name": {
           "name": "Name",

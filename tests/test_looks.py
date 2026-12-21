@@ -4,6 +4,7 @@ from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 import voluptuous as vol
@@ -20,6 +21,7 @@ from homeassistant.helpers import (
 )
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
+from homeassistant.util.color import color_RGB_to_xy
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     MockUser,
@@ -28,6 +30,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.hypercolor.const import DOMAIN
 from custom_components.hypercolor.services import async_setup_services
+from hypercolor.models import ComposedScene, ComposedZone, ComposeSceneRequest
 from tests.support.hass import first_state, setup_entry
 from tests.support.hypercolor_daemon import FakeHypercolorDaemon
 
@@ -83,10 +86,20 @@ def house(hass: HomeAssistant) -> list[ServiceCall]:
         calls.append(call)
         if call.data["entity_id"] == "light.broken":
             raise HomeAssistantError("Offline")
+        if call.data["entity_id"] == "light.delayed" and call.service == "turn_on":
+            return
+        state = hass.states.get(call.data["entity_id"])
+        assert state
+        attrs: dict[str, Any] = {
+            "supported_color_modes": state.attributes.get("supported_color_modes")
+        }
+        attrs.update({k: v for k, v in call.data.items() if k != "entity_id"})
+        if "brightness_pct" in attrs:
+            attrs["brightness"] = round(255 * attrs.pop("brightness_pct") / 100)
         hass.states.async_set(
             call.data["entity_id"],
             "on" if call.service == "turn_on" else "off",
-            {k: v for k, v in call.data.items() if k != "entity_id"},
+            attrs,
             context=call.context,
         )
 
@@ -234,16 +247,9 @@ async def test_zone_effects_use_real_zone_light(
     assert fake_daemon.applied_effects[-1]["zone"] == zone.attributes["zone_id"]
     assert fake_daemon.applied_effects[-1]["brightness"] == pytest.approx(0.55, abs=0.003)
     try:
-        result = await apply(hass, area_id=area.id, mode="static", remember_as="dinner")
+        result = await apply(hass, area_id=area.id, mode="static")
         assert by_entity(result)[zone.entity_id]["status"] == "sent"
         assert fake_daemon.applied_effects[-1]["controls"]["color"]["kind"] == "color_linear"
-        assert result["remembered"] == [zone.entity_id]
-        response = await hass.services.async_call(
-            DOMAIN, "restore_look", {"name": "dinner"}, blocking=True, return_response=True
-        )
-        assert response is not None
-        assert by_entity(response)[zone.entity_id]["status"] == "sent"
-        assert fake_daemon.applied_effects[-1]["effect_id"] == "rainbow"
     finally:
         assert await hass.config_entries.async_unload(entry.entry_id)
 
@@ -384,3 +390,190 @@ async def test_rgb_only_back_light_gets_white_and_skips_restore_after_new_exclus
     assert response is not None
     assert by_entity(response)["light.back"]["reason"] == "no_longer_eligible"
     assert len(house) == 1
+
+
+async def undo(hass: HomeAssistant, name: str = "dinner") -> dict[str, Any]:
+    report = await hass.services.async_call(
+        DOMAIN, "restore_look", {"name": name}, blocking=True, return_response=True
+    )
+    assert report
+    return report
+
+
+async def test_delayed_report_and_nested_look_restore(
+    hass: HomeAssistant, house: list[ServiceCall]
+) -> None:
+    lamp = fixture(hass, "delayed", "role_key", "xy")
+    reading = fixture(hass, "reading", "role_fill")
+    result = await apply(hass, area_id="den", remember_as="dinner", transition=4)
+    assert result["remembered"] == [lamp, reading]
+    assert hass.states.is_state(lamp, "off")
+    x, y = color_RGB_to_xy(255, 171, 83)
+    hass.states.async_set(lamp, "on", {"xy_color": [x + 0.001, y], "brightness": 141})
+    er.async_get(hass).async_update_entity(lamp, area_id="study")
+    await apply(hass, look="sleep", area_id="den", remember_as="movie")
+    assert by_entity(await undo(hass, "movie"))[reading]["status"] == "sent"
+    er.async_get(hass).async_update_entity(lamp, area_id="den")
+    result = await undo(hass)
+    assert all(t["status"] == "sent" for t in result["targets"])
+    assert all(hass.states.is_state(light, "off") for light in [lamp, reading])
+
+
+async def test_retry_only_failed_and_unavailable_targets(
+    hass: HomeAssistant, house: list[ServiceCall]
+) -> None:
+    failed = fixture(hass, "failed", "role_fill")
+    missing = fixture(hass, "missing", "role_key")
+    restored = fixture(hass, "restored", "role_key")
+    await apply(hass, area_id="den", remember_as="dinner")
+    hass.states.async_set(missing, "unavailable")
+
+    async def fail_once(call: ServiceCall) -> None:
+        if call.data["entity_id"] == failed:
+            raise HomeAssistantError("Offline")
+        hass.states.async_set(call.data["entity_id"], "off")
+
+    hass.services.async_register("light", "turn_off", fail_once)
+    first = await undo(hass)
+    assert first["remaining"] == [failed, missing]
+    assert by_entity(first)[failed]["status"] == "failed"
+    assert by_entity(first)[restored]["status"] == "sent"
+    hass.states.async_set(failed, "on", {"brightness": 23, "rgb_color": [255, 110, 54]})
+    hass.states.async_set(missing, "on", {"brightness": 140, "rgb_color": [255, 171, 83]})
+    second = await undo(hass)
+    assert set(by_entity(second)) == {failed, missing}
+    assert by_entity(second)[failed]["reason"] == "changed"
+    assert by_entity(second)[missing]["status"] == "sent"
+    assert "remaining" not in second
+    with pytest.raises(ServiceValidationError):
+        await undo(hass)
+
+
+@pytest.fixture
+def scenes(hass: HomeAssistant, house: list[ServiceCall]) -> AsyncMock:
+    client = AsyncMock()
+
+    async def compose(request: ComposeSceneRequest) -> ComposedScene:
+        if not request.preview:
+            assert (request.run_epoch, request.revision) == ("epoch", 11)
+        client.get_scenes.return_value = [
+            SimpleNamespace(
+                id="temp", name=request.name, mutation_mode="snapshot", covers=["den", "hall"]
+            )
+        ]
+        return ComposedScene(
+            name=request.name,
+            preview=bool(request.preview),
+            revision=11 if request.preview else 12,
+            run_epoch="epoch",
+            scene_id=None if request.preview else "temp",
+            zones=[
+                ComposedZone(
+                    id=zone.zone,
+                    name=zone.zone,
+                    enabled=bool(zone.enabled),
+                    brightness=int(zone.brightness or 0),
+                    member_count=1,
+                )
+                for zone in request.zones
+            ],
+        )
+
+    client.compose_scene.side_effect = compose
+    client.get_live_scene.return_value = SimpleNamespace(
+        run_epoch="epoch",
+        revision=15,
+        zones=[
+            SimpleNamespace(
+                id=name, scene=SimpleNamespace(id="temp"), enabled=True, brightness=0.55
+            )
+            for name in ("den", "hall")
+        ],
+    )
+    entry = MockConfigEntry(domain=DOMAIN, title="Test", unique_id="hub")
+    entry.runtime_data = SimpleNamespace(
+        snapshot=SimpleNamespace(
+            state=SimpleNamespace(paused=False),
+            catalog=SimpleNamespace(
+                effects=SimpleNamespace(resolve=Mock(return_value="ember-id"))
+            ),
+        ),
+        server=SimpleNamespace(instance_id="hub"),
+        client=client,
+        async_mutate=lambda op: op(),
+    )
+    entry.add_to_hass(hass)
+    entry.mock_state(hass, ConfigEntryState.LOADED)
+    entities = er.async_get(hass)
+    for name in ("den", "hall"):
+        entity = entities.async_get_or_create(
+            "light", DOMAIN, f"hub:zone:{name}", config_entry=entry, suggested_object_id=name
+        )
+        entities.async_update_entity(entity.entity_id, area_id="den")
+        hass.states.async_set(
+            entity.entity_id,
+            "off" if name == "hall" else "on",
+            {
+                "zone_id": name,
+                "effect_list": ["Ember Glow"],
+                "layer_count": 3,
+                "supported_color_modes": ["rgb"],
+            },
+        )
+    return client
+
+
+async def test_temporary_zones_use_one_fenced_scene(
+    hass: HomeAssistant, scenes: AsyncMock, house: list[ServiceCall]
+) -> None:
+    args = {"area_id": "den", "mode": "static", "remember_as": "dinner"}
+    preview = await apply(hass, preview=True, **args)
+    assert all(t["status"] == "planned" for t in preview["targets"])
+    assert scenes.compose_scene.await_args.args[0].preview
+    scenes.activate_scene.assert_not_awaited()
+    result = await apply(hass, **args)
+    assert result["remembered"] == ["light.den", "light.hall"]
+    assert all(t["scene_id"] == "temp" for t in result["targets"])
+    assert scenes.compose_scene.await_count == 3
+    recipe = scenes.compose_scene.await_args.args[0]
+    assert all(zone.color == "#ffab53" and zone.enabled for zone in recipe.zones)
+    scenes.activate_scene.assert_awaited_once_with(
+        "temp", zones=["den", "hall"], if_match="epoch:12"
+    )
+    scenes.get_live_scene.return_value.zones[1].scene.id = "newer"
+    restored = by_entity(await undo(hass))
+    scenes.delete_scene.assert_awaited_once_with("temp", if_match='"epoch:15"')
+    assert restored["light.hall"]["reason"] == "changed"
+    assert restored["light.den"]["status"] == "sent"
+    scenes.deactivate_scene.assert_not_awaited()
+    assert not house
+
+
+async def test_zone_retry_rechecks_dials_and_preserves_manual_dim(
+    hass: HomeAssistant, scenes: AsyncMock
+) -> None:
+    await apply(hass, area_id="den", remember_as="dinner")
+    assert all(zone.effect == "ember-id" for zone in scenes.compose_scene.await_args.args[0].zones)
+    scenes.delete_scene.side_effect = HomeAssistantError("stale revision")
+    first = await undo(hass)
+    assert first["remaining"] == ["light.den", "light.hall"]
+    live = scenes.get_live_scene.return_value
+    live.revision += 1
+    live.zones[0].brightness = 0.28
+    restored = by_entity(await undo(hass))
+    assert restored["light.den"]["scene_retained"]
+    assert restored["light.den"]["reason"] == "changed"
+    assert restored["light.hall"]["status"] == "sent"
+    scenes.deactivate_scene.assert_awaited_once_with(
+        scene="temp", zones=["hall"], if_match='"epoch:16"'
+    )
+    assert scenes.delete_scene.await_count == 1
+
+
+async def test_renamed_scene_is_never_deleted(hass: HomeAssistant, scenes: AsyncMock) -> None:
+    await apply(hass, area_id="den", remember_as="dinner")
+    scenes.get_scenes.return_value[0].name = "My movie scene"
+    restored = await undo(hass)
+    assert all(t["scene_retained"] for t in restored["targets"])
+    scenes.delete_scene.assert_not_awaited()
+    scenes.deactivate_scene.assert_not_awaited()

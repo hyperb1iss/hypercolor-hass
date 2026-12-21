@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from collections.abc import Awaitable
+from dataclasses import dataclass, field
 from typing import Any
 
 import voluptuous as vol
@@ -27,10 +28,11 @@ from homeassistant.helpers import (
 )
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.state import async_reproduce_state
-from homeassistant.util.color import color_temperature_to_rgb
+from homeassistant.util.color import color_hs_to_xy, color_RGB_to_xy, color_temperature_to_rgb
 from homeassistant.util.hass_dict import HassKey
 
 from .const import DOMAIN
+from .look_scenes import TemporaryScene
 from .runtime_data import loaded_entry
 
 type Record = dict[str, Any]
@@ -116,12 +118,21 @@ _SWATCH = vol.ExactSequence([_BYTE, _BYTE, _BYTE, _PCT])
 _ROLES = {"role_key", "role_fill", "role_accent", "role_back", "role_spark"}
 _IDS = vol.All(cv.ensure_list, [cv.string], vol.Length(min=1))
 
-type SavedStates = dict[str, tuple[State, State, str]]
+
+@dataclass(slots=True)
+class _Saved:
+    before: State
+    command: Record
+    registry_id: str
+    scene: TemporaryScene | None = None
+
+
+type Job = tuple[list[Record], Awaitable[None]]
 
 
 @dataclass(slots=True)
 class _Snapshot:
-    states: SavedStates
+    states: dict[str, _Saved] = field(default_factory=dict)
     cancel: CALLBACK_TYPE | None = None
 
 
@@ -250,8 +261,6 @@ def _plan(
     roles = labels & _ROLES
     if reason := _exclude(state, entity, labels):
         return {"reason": reason}
-    if zone and call.data.get("remember_as") and state.attributes.get("layer_count") != 1:
-        return {"reason": "cannot_restore_layers"}
     if not zone and call.data["mode"] == "live":
         return {"reason": "live_only"}
     if len(roles) > 1 or (not roles and not zone):
@@ -262,7 +271,10 @@ def _plan(
         or loaded_entry(call.hass, entity.config_entry_id).runtime_data.snapshot.state.paused
     ):
         return {"reason": "daemon_paused"}
-    return {"role": role, **_command(call, state, role, palette, zone)}
+    command = _command(call, state, role, palette, zone)
+    if zone:
+        command["zone_id"] = state.attributes["zone_id"]
+    return {"role": role, **command}
 
 
 async def _caller(call: ServiceCall) -> User | None:
@@ -316,11 +328,17 @@ async def _targets(call: ServiceCall) -> list[Record]:
     return sorted(targets, key=lambda target: target["entity_id"])
 
 
-async def _send(call: ServiceCall, target: Record, saved: SavedStates | None) -> None:
+def _capture(call: ServiceCall, target: Record) -> _Saved:
     entity_id = target["entity_id"]
     before = call.hass.states.get(entity_id)
-    if before is None:
+    entity = er.async_get(call.hass).async_get(entity_id)
+    if not entity or not before:
         raise ServiceValidationError(f"{entity_id} disappeared")
+    return _Saved(before, target, entity.id)
+
+
+async def _send(call: ServiceCall, target: Record, snapshot: _Snapshot | None) -> None:
+    saved = _capture(call, target)
     domain, service = target["service"].split(".")
     await call.hass.services.async_call(
         domain,
@@ -329,14 +347,44 @@ async def _send(call: ServiceCall, target: Record, saved: SavedStates | None) ->
         blocking=True,
         context=call.context,
     )
-    after = call.hass.states.get(entity_id)
-    if (
-        saved is not None
-        and after is not None
-        and after.last_updated != before.last_updated
-        and after.context.id == call.context.id
-    ):
-        saved[entity_id] = before, after, target["area_id"]
+    # A bridge may not report the new state until after the service returns.
+    if snapshot is not None:
+        snapshot.states[target["entity_id"]] = saved
+
+
+async def _compose(
+    call: ServiceCall, entry_id: str, targets: list[Record], snapshot: _Snapshot
+) -> None:
+    runtime = loaded_entry(call.hass, entry_id).runtime_data
+    saved = [_capture(call, target) for target in targets]
+    scene = await TemporaryScene.compose(
+        entry_id, runtime, targets, call.data["remember_as"], preview=call.data["preview"]
+    )
+    if scene is None:
+        return
+    # Even a lost activation response must leave the scene reachable for undo.
+    for item in saved:
+        item.scene = scene
+        snapshot.states[item.before.entity_id] = item
+    await scene.activate(runtime)
+
+
+def _apply_jobs(call: ServiceCall, planned: list[Record], snapshot: _Snapshot | None) -> list[Job]:
+    jobs: list[Job] = []
+    zones: dict[str, list[Record]] = {}
+    for target in planned:
+        if snapshot and "zone_id" in target:
+            entity = er.async_get(call.hass).async_get(target["entity_id"])
+            if not entity or not entity.config_entry_id:
+                raise ServiceValidationError("Zone disappeared.")
+            zones.setdefault(entity.config_entry_id, []).append(target)
+        elif not call.data["preview"]:
+            jobs.append(([target], _send(call, target, snapshot)))
+    if snapshot:
+        jobs.extend(
+            (group, _compose(call, entry, group, snapshot)) for entry, group in zones.items()
+        )
+    return jobs
 
 
 def _schedule(call: ServiceCall, name: str, snapshot: _Snapshot, delay: float) -> CALLBACK_TYPE:
@@ -375,42 +423,38 @@ async def async_apply_look(call: ServiceCall) -> Record:
     key = (call.context.user_id, name)
     if name and key in snapshots:
         raise ServiceValidationError(f"Restore {name!r} before using its name again.")
-    if preview:
-        return response
-    saved = None
-    if name:
-        saved = {}
+    snapshot = _Snapshot() if name else None
+    if snapshot and not preview:
         snapshots[key] = None
     try:
-        results = await asyncio.gather(
-            *(_send(call, target, saved) for target in planned), return_exceptions=True
-        )
+        await _dispatch(response, _apply_jobs(call, planned, snapshot))
     finally:
-        if saved:
-            snapshot = snapshots[key] = _Snapshot(saved)
-            response["remembered"] = sorted(saved)
-            if delay:
-                snapshot.cancel = _schedule(call, name, snapshot, delay)
-                response["restore_after"] = delay
-        elif name:
-            response["remembered"] = []
-            del snapshots[key]
-    return _outcomes(call, response, planned, results)
-
-
-def _outcomes(
-    call: ServiceCall, response: Record, planned: list[Record], results: list[BaseException | None]
-) -> Record:
-    failures = 0
-    for target, result in zip(planned, results, strict=True):
-        if isinstance(result, BaseException):
-            failures += 1
-            target.update(status="failed", reason=type(result).__name__)
-        else:
-            target["status"] = "sent"
-    if failures:
-        response["error"] = f"{failures} of {len(planned)} commands failed."
+        if snapshot and not preview:
+            response["remembered"] = sorted(snapshot.states)
+            if not snapshot.states:
+                del snapshots[key]
+            else:
+                snapshots[key] = snapshot
+                if delay:
+                    snapshot.cancel = _schedule(call, name, snapshot, delay)
+                    response["restore_after"] = delay
     return _report(call, response)
+
+
+async def _dispatch(response: Record, jobs: list[Job]) -> None:
+    results = await asyncio.gather(*(job for _, job in jobs), return_exceptions=True)
+    failures = 0
+    total = 0
+    for (targets, _), result in zip(jobs, results, strict=True):
+        for target in targets:
+            total += 1
+            if isinstance(result, BaseException):
+                failures += 1
+                target.update(status="failed", reason=type(result).__name__)
+            elif target["status"] != "skipped" and not response.get("preview"):
+                target["status"] = "sent"
+    if failures:
+        response["error"] = f"{failures} of {total} commands failed."
 
 
 def _report(call: ServiceCall, response: Record) -> Record:
@@ -419,40 +463,120 @@ def _report(call: ServiceCall, response: Record) -> Record:
     return response
 
 
+def _same_color(current: State, data: Record) -> bool:
+    attrs = current.attributes
+    if "color_temp_kelvin" in data:
+        # Devices using mireds round white points during conversion.
+        kelvin = attrs.get("color_temp_kelvin")
+        return bool(kelvin and abs(1e6 / kelvin - 1e6 / data["color_temp_kelvin"]) <= 1)
+    if "rgb_color" not in data:
+        return True
+    xy = attrs.get("xy_color")
+    if not xy and (rgb := attrs.get("rgb_color")):
+        xy = color_RGB_to_xy(*rgb)
+    if not xy and (hs := attrs.get("hs_color")):
+        xy = color_hs_to_xy(*hs)
+    wanted = color_RGB_to_xy(*data["rgb_color"])
+    return bool(xy and all(abs(a - b) <= 0.005 for a, b in zip(xy, wanted, strict=True)))
+
+
+def _matches(current: State, command: Record) -> bool:
+    if command["service"].endswith(".turn_off"):
+        return current.state == STATE_OFF
+    if current.state != STATE_ON:
+        return False
+    data = command["data"]
+    if "brightness_pct" in data:
+        level = current.attributes.get("brightness")
+        if level is None or abs(level - round(255 * data["brightness_pct"] / 100)) > 1:
+            return False
+    return _same_color(current, data)
+
+
+def _eligible(call: ServiceCall, user: User | None, item: _Saved) -> str | None:
+    entity_id = item.before.entity_id
+    entity = er.async_get(call.hass).async_get(entity_id)
+    current = call.hass.states.get(entity_id)
+    if not entity or entity.disabled or entity.id != item.registry_id:
+        return "no_longer_eligible"
+    area, labels = _location(call, entity)
+    if (
+        area != item.command["area_id"]
+        or (item.before.domain == "switch" and "role_spark" not in entity.labels)
+        or (user and not user.permissions.check_entity(entity_id, POLICY_CONTROL))
+    ):
+        return "no_longer_eligible"
+    if not current or current.state not in (STATE_ON, STATE_OFF):
+        return "unavailable"
+    if _exclude(current, entity, labels) or (
+        item.scene
+        and (
+            item.scene.entry_id != entity.config_entry_id
+            or current.attributes.get("zone_id") != item.command["zone_id"]
+        )
+    ):
+        return "no_longer_eligible"
+    if not item.scene and not _matches(current, item.command):
+        return "changed"
+    return None
+
+
+async def _restore_zones(call: ServiceCall, scene: TemporaryScene, targets: list[Record]) -> None:
+    runtime = loaded_entry(call.hass, scene.entry_id).runtime_data
+    await scene.restore(runtime, targets)
+
+
+def _restore_jobs(
+    call: ServiceCall, user: User | None, snapshot: _Snapshot, targets: list[Record]
+) -> list[Job]:
+    jobs: list[Job] = []
+    zones: dict[str, tuple[TemporaryScene, list[Record]]] = {}
+    for entity_id, item in snapshot.states.items():
+        if user and not user.permissions.check_entity(entity_id, POLICY_READ):
+            continue
+        target: Record = {"entity_id": entity_id, "status": "planned"}
+        targets.append(target)
+        if reason := _eligible(call, user, item):
+            target.update(status="skipped", reason=reason)
+        elif item.scene:
+            target["zone_id"] = item.command["zone_id"]
+            _, group = zones.setdefault(item.scene.entry_id, (item.scene, []))
+            group.append(target)
+        else:
+            jobs.append(
+                ([target], async_reproduce_state(call.hass, item.before, context=call.context))
+            )
+    for scene, group in zones.values():
+        jobs.append((group, _restore_zones(call, scene, group)))
+    return jobs
+
+
 async def async_restore_look(call: ServiceCall) -> Record:
-    """Restore only states still showing the temporary look, once per caller."""
+    """Restore only lights still showing this caller's look. Keep failures retryable."""
     user = await _caller(call)
     key = (call.context.user_id, call.data["name"])
     snapshots = call.hass.data.get(_SAVED, {})
-    if not (saved := snapshots.get(key)):
+    if not (snapshot := snapshots.get(key)):
         raise ServiceValidationError("No completed look with that name for this caller.")
-    del snapshots[key]
-    if saved.cancel:
-        saved.cancel()
+    snapshots[key] = None
+    if snapshot.cancel:
+        snapshot.cancel()
+        snapshot.cancel = None
     targets: list[Record] = []
-    pending = []
-    for entity_id, (before, after, area_id) in saved.states.items():
-        if user and not user.permissions.check_entity(entity_id, POLICY_READ):
-            continue
-        entity = er.async_get(call.hass).async_get(entity_id)
-        current = call.hass.states.get(entity_id)
-        target: Record = {"entity_id": entity_id, "status": "skipped"}
-        targets.append(target)
-        if not entity or not current or current.last_updated != after.last_updated:
-            target["reason"] = "changed"
-            continue
-        area, labels = _location(call, entity)
-        if (
-            area != area_id
-            or _exclude(current, entity, labels)
-            or (current.domain == "switch" and "role_spark" not in entity.labels)
-            or (user and not user.permissions.check_entity(entity_id, POLICY_CONTROL))
-        ):
-            target["reason"] = "no_longer_eligible"
-            continue
-        pending.append((target, before))
-    results = await asyncio.gather(
-        *(async_reproduce_state(call.hass, before, context=call.context) for _, before in pending),
-        return_exceptions=True,
-    )
-    return _outcomes(call, {"targets": targets}, [target for target, _ in pending], results)
+    response: Record = {"targets": targets}
+    try:
+        await _dispatch(response, _restore_jobs(call, user, snapshot, targets))
+        snapshot.states = {
+            target["entity_id"]: snapshot.states[target["entity_id"]]
+            for target in targets
+            if target["status"] == "failed" or target.get("reason") == "unavailable"
+        }
+        if snapshot.states:
+            response["remaining"] = sorted(snapshot.states)
+            response.setdefault("error", "Some lights are unavailable. Retry restore later.")
+    finally:
+        if snapshot.states:
+            snapshots[key] = snapshot
+        else:
+            del snapshots[key]
+    return _report(call, response)

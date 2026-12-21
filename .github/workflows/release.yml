@@ -68,7 +68,7 @@ jobs:
 
       - uses: ./.github/actions/setup-hypercolor
         with:
-          hypercolor-ref: ${{ vars.HYPERCOLOR_REF || '6e88cf355bd39c78b5df59a630c4b9ee626168c2' }}
+          hypercolor-ref: ${{ vars.HYPERCOLOR_REF || 'f83d8289c790980446b6de0da72bd3aeef9da12a' }}
           hypercolor-token: ${{ secrets.HYPERCOLOR_TOKEN }}
 
       - name: Configure git
