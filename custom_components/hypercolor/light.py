@@ -33,6 +33,7 @@ from .color import (
     RgbColor,
     rgb_to_hex,
     solid_color,
+    zone_fill,
 )
 from .const import DOMAIN
 from .entity import (
@@ -289,7 +290,7 @@ class HypercolorZoneLight(HypercolorEntity, LightEntity):
     def rgb_color(self) -> RgbColor | None:
         if not self._supports_color:
             return None
-        return solid_color(self.snapshot.state.zone_effect(self._zone_id))
+        return solid_color(self.snapshot.state.zone_effect(self._zone_id)) or zone_fill(self._zone)
 
     @property
     def is_on(self) -> bool | None:

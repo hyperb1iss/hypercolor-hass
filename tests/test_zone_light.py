@@ -512,3 +512,14 @@ async def _turn_on(hass: HomeAssistant, **data: Any) -> None:
         {"entity_id": _zone_light(hass).entity_id, **data},
         blocking=True,
     )
+
+
+async def test_composed_color_fill_reads_back_srgb(zone_state: ZoneState) -> None:
+    layer = {
+        "id": PRIMARY_LAYER_ID,
+        "source": {"type": "color_fill", "rgba": [0.21586052, 0.0, 0.21586052, 1.0]},
+    }
+    zone = await zone_state([layer, _overlay(_solid(RED))])
+    assert zone.attributes["color_mode"] == "rgb"
+    assert zone.attributes["rgb_color"] == PURPLE
+    assert zone.attributes.get("effect") is None
