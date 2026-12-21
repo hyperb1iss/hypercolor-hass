@@ -135,6 +135,23 @@ async def test_preview_and_execution_share_one_plan(
         assert sent[entity] == {**plan[entity], "status": "sent"}
 
 
+async def test_relays_choose_closest_power_and_zero_swatches_are_off(
+    hass: HomeAssistant, house: list[ServiceCall]
+) -> None:
+    for role in ("key", "fill", "accent", "back", "spark"):
+        fixture(hass, role, f"role_{role}", "onoff")
+    fixture(hass, "dimmer", "role_key", "brightness")
+    sleep = by_entity(await apply(hass, area_id="den", look="sleep", preview=True))
+    for name in ("key", "fill", "accent", "back", "spark"):
+        assert sleep[f"light.{name}"]["service"] == "light.turn_off"
+    sent = by_entity(await apply(hass, area_id="den", palette={"key": [255, 0, 0, 0]}))
+    for name in ("key", "fill", "back", "dimmer"):
+        assert sent[f"light.{name}"]["service"] == "light.turn_off"
+    for name in ("accent", "spark"):
+        assert sent[f"light.{name}"]["service"] == "light.turn_on"
+        assert sent[f"light.{name}"]["data"] == {}
+
+
 async def test_exclusions_and_partial_failure(
     hass: HomeAssistant, house: list[ServiceCall]
 ) -> None:

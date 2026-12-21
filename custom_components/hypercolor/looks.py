@@ -182,8 +182,10 @@ def _fixture_data(state: State, role: str, palette: Record) -> Record:
     if role == "spark":
         return {} if palette["spark"] else {"brightness_pct": 0}
     modes = state.attributes.get("supported_color_modes")
-    if not brightness_supported(modes):
-        return {"brightness_pct": 0} if role == "back" and not palette["back_pct"] else {}
+    level = palette["back_pct"] if role == "back" else palette[role][3]
+    if not level or not brightness_supported(modes):
+        # A relay can only reach the two endpoints. Use the closer one.
+        return {} if level >= 50 else {"brightness_pct": 0}
 
     if role != "back" and color_supported(modes):
         r, g, b, pct = palette[role]
