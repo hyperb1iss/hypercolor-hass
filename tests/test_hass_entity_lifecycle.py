@@ -25,6 +25,31 @@ from tests.support.hypercolor_payloads import PRIMARY_ZONE_ID, SOLID_COLOR_ID, s
 pytest_plugins = ("tests.support.fixtures",)
 
 
+async def test_update_registers_devices_without_unpacking_device_info(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    fake_daemon: FakeHypercolorDaemon,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class SealedDeviceInfo:
+        """Unlike the real one, refuses to unpack instead of warning slowly."""
+
+        def __init__(self, **fields: object) -> None:
+            self.fields = fields
+
+    entry = await setup_entry(hass, port=fake_daemon.port, setup=False)
+    await activate_entry(hass, entry)
+    try:
+        monkeypatch.setattr("custom_components.hypercolor.entity.DeviceInfo", SealedDeviceInfo)
+        coordinator = entry.runtime_data.coordinator
+        coordinator.async_set_updated_data(coordinator.data)
+        # Home Assistant catches what a listener raises, so the log is the witness.
+        assert "Unexpected error updating listener" not in caplog.text
+    finally:
+        await hass.config_entries.async_unload(entry.entry_id)
+
+
 @pytest.mark.parametrize("absent", [True, False], ids=["absent-zone", "disconnected-daemon"])
 async def test_unavailable_zone_publishes_presence_and_light_capabilities(
     hass: HomeAssistant,
