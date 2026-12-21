@@ -18,6 +18,8 @@ class AppliedEffect(TypedDict):
     effect_id: str
     controls: dict[str, Any]
     zone: NotRequired[str]
+    brightness: NotRequired[float]
+    enabled: NotRequired[bool]
     preset_id: NotRequired[str]
 
 
@@ -162,11 +164,17 @@ class FakeHypercolorDaemon:
         controls = dict(body.get("controls") or {})
         self.active_effect_id = payloads.resolve_effect_id(effect_id)
         self.active_preset_id = str(body["preset_id"]) if body.get("preset_id") else None
-        self.paused = False
-        self.zone_enabled = True
+        if not body.get("zone"):
+            self.paused = False
+        self.zone_enabled = bool(body.get("enabled", True))
         self.zone_locked = False
         self.control_values = _stored_controls(controls)
         applied: AppliedEffect = {"effect_id": effect_id, "controls": _scalar_controls(controls)}
+        if "brightness" in body:
+            self.zone_brightness = float(body["brightness"])
+            applied["brightness"] = self.zone_brightness
+        if "enabled" in body:
+            applied["enabled"] = self.zone_enabled
         if zone := body.get("zone"):
             applied["zone"] = str(zone)
         if preset_id := body.get("preset_id"):

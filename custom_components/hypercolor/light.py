@@ -351,19 +351,25 @@ class HypercolorZoneLight(HypercolorEntity, LightEntity):
             # which takes it: restoring a solid zone from a Home Assistant
             # scene sends both.
             fill = rgb_color is not None and effect_id in {None, SOLID_COLOR_EFFECT_ID}
-            # Applying an effect switches the zone on. Enabling it first would
-            # light the zone with the effect it was turned off with.
-            enable = effect_id is None and not fill and not self.is_on
-            if brightness is not None or enable:
-                await client.update_zone(
-                    self._zone_id,
+            content_id = SOLID_COLOR_EFFECT_ID if fill else effect_id
+            if brightness is not None and content_id is not None:
+                # Send level and content together so a dim look never flashes
+                # at the old level, even when the zone already shows a solid.
+                await client.apply_effect(
+                    content_id,
+                    controls={SOLID_COLOR_CONTROL: rgb_to_hex(rgb_color)} if fill else None,
+                    zone=self._zone_id,
                     brightness=brightness,
-                    enabled=True if enable else None,
+                    enabled=True,
                 )
-            if fill:
+            elif fill:
                 await self._async_fill(rgb_color)
             elif effect_id is not None:
                 await client.apply_effect(effect_id, zone=self._zone_id)
+            elif brightness is not None or not self.is_on:
+                await client.update_zone(
+                    self._zone_id, brightness=brightness, enabled=True if not self.is_on else None
+                )
 
         await self._runtime.async_mutate(operation)
 

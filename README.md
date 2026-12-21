@@ -74,8 +74,9 @@ built directly on this integration's catalog, live controls, and effect cover ar
 
 - Home Assistant **2026.9.4** or newer
 - Python **3.14.2 through 3.14.x** (HA's runtime range for this release)
-- A reachable Hypercolor daemon (default port `9420`) that serves the `/api/v1/scene`
-  and `/api/v1/output` resources, which means version `0.4.0` or newer
+- A reachable Hypercolor 0.12 daemon (default port `9420`). A zone light sends
+  brightness and color or effect together in one request. Older daemons
+  reject the combined request.
 - Optional: an API key, if your daemon has auth turned on
 
 The daemon is the actual lighting engine, [hyperb1iss/hypercolor](https://github.com/hyperb1iss/hypercolor).
@@ -404,6 +405,12 @@ just hass-dev
 `just hass-dev` writes a throwaway HA config under `.dev/hass/config`, symlinks
 `custom_components/hypercolor` into it, and boots a Home Assistant instance on
 <http://127.0.0.1:8123>. No production HA config is touched.
+
+### Release dependency
+
+The integration requires the Hypercolor 0.12 Python client for combined
+brightness and effect changes. Publish that client before distributing the
+integration. The editable checkout supplies it during development.
 
 ### Tight loop
 
