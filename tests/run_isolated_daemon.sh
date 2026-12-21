@@ -39,7 +39,8 @@ await setup();
 try {
   const { daemonPort, configPath } = await readRunState();
   const test = spawn("/opt/ha/bin/python", [
-    "-m", "pytest", "-o", "cache_dir=/tmp/cache", "tests/test_hass_isolated_daemon.py",
+    "-m", "pytest", "-o", "cache_dir=/tmp/cache",
+    "tests/test_hass_isolated_daemon.py", "tests/test_hass_real_daemon.py",
   ], {
     cwd: "/repo/hass",
     stdio: "inherit",
@@ -47,6 +48,9 @@ try {
       ...process.env,
       HYPERCOLOR_HASS_ISOLATED_PORT: String(daemonPort),
       HYPERCOLOR_HASS_ISOLATED_CONFIG: configPath,
+      HYPERCOLOR_HASS_REAL_E2E: "1",
+      HYPERCOLOR_HOST: "127.0.0.1",
+      HYPERCOLOR_PORT: String(daemonPort),
     },
   });
   const [code] = await once(test, "exit");
