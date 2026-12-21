@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
 from homeassistant.exceptions import ServiceValidationError
 
-from hypercolor import scene_fence
+from hypercolor import HypercolorNotFoundError, scene_fence
 from hypercolor.models import ComposedScene, ComposeSceneRequest, ComposeZone, SceneDocument
 
 from .color import rgb_to_hex
@@ -85,17 +84,21 @@ class TemporaryScene:
         live = await client.get_live_scene()
         # A user may have adopted the scene, even while another scene covers
         # it. Never remove a renamed, unlocked, or re-scoped library entry.
-        scene = next((s for s in await client.get_scenes() if s.id == self.scene_id), None)
+        try:
+            scene = await client.get_scene(self.scene_id)
+        except HypercolorNotFoundError:
+            scene = None
         if (
-            not scene
+            scene is None
+            or scene.id != self.scene_id
             or scene.name != self.plan.name
             or scene.mutation_mode != "snapshot"
-            or set(scene.covers or []) != {z.id for z in self.plan.zones}
+            or {z.id for z in scene.zones} != {z.id for z in self.plan.zones}
         ):
             for target in targets:
                 target.update(status="skipped", reason="changed", scene_retained=bool(scene))
             return
-        release = self._releasable(live, targets)
+        release = self._releasable(live, scene, targets)
         if not release:
             return
         fence = scene_fence(live)
@@ -106,9 +109,13 @@ class TemporaryScene:
                 lambda: client.deactivate_scene(scene=self.scene_id, zones=release, if_match=fence)
             )
 
-    def _releasable(self, live: SceneDocument, targets: list[Target]) -> list[str]:
+    def _releasable(
+        self, live: SceneDocument, stored: SceneDocument, targets: list[Target]
+    ) -> list[str]:
         zones = {z.id: z for z in live.zones}
-        original = {z.id: z for z in self.plan.zones}
+        # Only the stored scene retains the exact level of a power-only
+        # change. The preview rounds it to a whole percent.
+        original = {z.id: z for z in stored.zones}
         release = []
         for target in targets:
             target.update(scene_id=self.scene_id, scene_name=self.plan.name)
@@ -122,13 +129,7 @@ class TemporaryScene:
                 # A different scene may be covering ours. Remove just our entry
                 # beneath it so the expired look cannot come back later.
                 target.update(status="skipped", reason="changed")
-            elif zone.enabled != planned.enabled or not math.isclose(
-                # When the look only switched power, the original level
-                # survives at full precision. The plan rounds to percent.
-                zone.brightness,
-                planned.brightness / 100,
-                abs_tol=0.000001 if planned.enabled else 0.005001,
-            ):
+            elif zone.enabled != planned.enabled or zone.brightness != planned.brightness:
                 # The dial belongs to this stack entry. Taking it off would
                 # erase the user's edit, so leave their scene on this zone.
                 target.update(status="skipped", reason="changed", scene_retained=True)

@@ -456,11 +456,19 @@ def scenes(hass: HomeAssistant, house: list[ServiceCall]) -> AsyncMock:
     async def compose(request: ComposeSceneRequest) -> ComposedScene:
         if not request.preview:
             assert (request.run_epoch, request.revision) == ("epoch", 11)
-        client.get_scenes.return_value = [
-            SimpleNamespace(
-                id="temp", name=request.name, mutation_mode="snapshot", covers=["den", "hall"]
-            )
-        ]
+        client.get_scene.return_value = SimpleNamespace(
+            id="temp",
+            name=request.name,
+            mutation_mode="snapshot",
+            zones=[
+                SimpleNamespace(
+                    id=z.zone,
+                    enabled=bool(z.enabled),
+                    brightness=z.brightness / 100 if isinstance(z.brightness, int) else 0.502,
+                )
+                for z in request.zones
+            ],
+        )
         return ComposedScene(
             name=request.name,
             preview=bool(request.preview),
@@ -472,7 +480,7 @@ def scenes(hass: HomeAssistant, house: list[ServiceCall]) -> AsyncMock:
                     id=zone.zone,
                     name=zone.zone,
                     enabled=bool(zone.enabled),
-                    brightness=int(zone.brightness or 0),
+                    brightness=zone.brightness if isinstance(zone.brightness, int) else 50,
                     member_count=1,
                 )
                 for zone in request.zones
@@ -572,8 +580,30 @@ async def test_zone_retry_rechecks_dials_and_preserves_manual_dim(
 
 async def test_renamed_scene_is_never_deleted(hass: HomeAssistant, scenes: AsyncMock) -> None:
     await apply(hass, area_id="den", remember_as="dinner")
-    scenes.get_scenes.return_value[0].name = "My movie scene"
+    scenes.get_scene.return_value.name = "My movie scene"
     restored = await undo(hass)
     assert all(t["scene_retained"] for t in restored["targets"])
     scenes.delete_scene.assert_not_awaited()
     scenes.deactivate_scene.assert_not_awaited()
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_power_only_look_respects_fractional_brightness(
+    hass: HomeAssistant, scenes: AsyncMock, enabled: bool
+) -> None:
+    registry = er.async_get(hass)
+    for name in ("den", "hall"):
+        registry.async_update_entity(f"light.{name}", labels={"role_spark"})
+    await apply(
+        hass, area_id="den", mode="static", palette={"spark": enabled}, remember_as="dinner"
+    )
+    den, hall = scenes.get_live_scene.return_value.zones
+    den.enabled = hall.enabled = enabled
+    den.brightness = 0.502
+    hall.brightness = 0.503
+    result = by_entity(await undo(hass))
+    assert result["light.den"]["status"] == "sent"
+    assert result["light.hall"]["scene_retained"]
+    scenes.deactivate_scene.assert_awaited_once_with(
+        scene="temp", zones=["den"], if_match='"epoch:15"'
+    )
