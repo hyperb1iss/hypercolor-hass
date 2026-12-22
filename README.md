@@ -145,6 +145,10 @@ Turning the master light off pauses output without discarding the live scene, it
 preset, or its controls. Turning it back on resumes that exact state. The Stop button is
 the separate, destructive action that empties the live scene's zones.
 
+While output is paused, every zone stays dark. A zone light still accepts an effect, a color or a
+level and may read as on, but nothing lights up until you turn the master light on again. With
+Hypercolor 0.11, choosing an effect on a zone light also resumed the whole rig.
+
 ### Zone lights
 
 Each lighting zone gets its own light. For example, the Theater zone gets
