@@ -40,7 +40,7 @@ from .coordinator import (
     websocket_loop,
 )
 from .covers import HypercolorCoverView
-from .entity import ZONE_PREVIEW_SUFFIX, child_device_info, hub_device_info
+from .entity import ZONE_PREVIEW_SUFFIX, child_device_fields, hub_device_fields
 from .models import HypercolorState
 from .runtime_data import ConnectionSource, ConnectionState, HypercolorRuntimeData
 from .services import async_setup_services
@@ -205,7 +205,7 @@ def _register_child_devices(
     runtime = entry.runtime_data
     hub = device_registry.async_get_or_create(
         config_entry_id=entry.entry_id,
-        **hub_device_info(runtime, entry.data),
+        **hub_device_fields(runtime, entry.data),
     )
     runtime.hub_device_id = hub.id
     for device in devices:
@@ -213,7 +213,7 @@ def _register_child_devices(
             continue
         device_registry.async_get_or_create(
             config_entry_id=entry.entry_id,
-            **child_device_info(runtime, device),
+            **child_device_fields(runtime, device),
         )
 
 

@@ -194,14 +194,26 @@ def add_configured_device_entities(
 
 
 def hub_device_info(runtime: HypercolorRuntimeData, entry_data: Mapping[str, Any]) -> DeviceInfo:
-    return DeviceInfo(
-        identifiers={(DOMAIN, runtime.server.instance_id)},
-        name=hub_device_name(runtime.server.instance_name),
-        manufacturer="Hypercolor",
-        model="Daemon",
-        sw_version=runtime.server.version,
-        configuration_url=f"http://{url_host(entry_data['host'])}:{entry_data['port']}",
-    )
+    return DeviceInfo(**hub_device_fields(runtime, entry_data))
+
+
+def hub_device_fields(
+    runtime: HypercolorRuntimeData, entry_data: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Describe the hub for a device registry call.
+
+    Home Assistant 2026.12 deprecated unpacking a DeviceInfo, and it scans
+    every loaded module each time one is unpacked. Registry calls run on
+    every refresh, so they unpack these plain fields.
+    """
+    return {
+        "identifiers": {(DOMAIN, runtime.server.instance_id)},
+        "name": hub_device_name(runtime.server.instance_name),
+        "manufacturer": "Hypercolor",
+        "model": "Daemon",
+        "sw_version": runtime.server.version,
+        "configuration_url": f"http://{url_host(entry_data['host'])}:{entry_data['port']}",
+    }
 
 
 def hub_device_name(instance_name: str) -> str:
@@ -209,16 +221,21 @@ def hub_device_name(instance_name: str) -> str:
 
 
 def child_device_info(runtime: HypercolorRuntimeData, device: DeviceSummary) -> DeviceInfo:
+    return DeviceInfo(**child_device_fields(runtime, device))
+
+
+def child_device_fields(runtime: HypercolorRuntimeData, device: DeviceSummary) -> dict[str, Any]:
+    """Describe a daemon device for a device registry call, as hub_device_fields does."""
     if runtime.hub_device_id is None:
         raise RuntimeError("the Hypercolor hub device must be registered before its devices")
-    return DeviceInfo(
-        identifiers={(DOMAIN, child_device_identifier(runtime, device.id))},
-        name=device.name,
-        manufacturer="Hypercolor",
-        model=device.presentation.label,
-        sw_version=_optional_str(device.firmware_version),
-        via_device_id=runtime.hub_device_id,
-    )
+    return {
+        "identifiers": {(DOMAIN, child_device_identifier(runtime, device.id))},
+        "name": device.name,
+        "manufacturer": "Hypercolor",
+        "model": device.presentation.label,
+        "sw_version": _optional_str(device.firmware_version),
+        "via_device_id": runtime.hub_device_id,
+    }
 
 
 def child_device_identifier(runtime: HypercolorRuntimeData, device_id: str) -> str:
