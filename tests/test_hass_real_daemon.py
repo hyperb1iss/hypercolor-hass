@@ -8,6 +8,7 @@ from aiohttp.test_utils import TestClient
 from homeassistant.components.camera import async_get_image
 from homeassistant.core import HomeAssistant
 
+from custom_components.hypercolor.color import zone_fill
 from tests.support.hass import first_state, setup_entry
 
 
@@ -87,7 +88,7 @@ async def test_real_daemon_zone_lights_offer_color(
     enable_custom_integrations: None,
     socket_enabled: None,
 ) -> None:
-    """Read-only: the daemon's own Solid Color is what gives zone lights color."""
+    """Read color from either a composed fill or the Solid Color effect."""
     entry = await setup_entry(
         hass,
         host=os.environ.get("HYPERCOLOR_HOST", "127.0.0.1"),
@@ -101,7 +102,12 @@ async def test_real_daemon_zone_lights_offer_color(
         assert attributes["supported_color_modes"] == ["rgb"]
         assert (attributes["color_mode"] == "rgb") is (attributes["rgb_color"] is not None)
         if attributes["rgb_color"] is not None:
-            assert attributes["effect"] == "Solid Color"
+            source = entry.runtime_data.snapshot.state.zone(attributes["zone_id"])
+            if (fill := zone_fill(source)) is not None:
+                assert attributes["effect"] is None
+                assert tuple(attributes["rgb_color"]) == fill
+            else:
+                assert attributes["effect"] == "Solid Color"
         print(
             {key: attributes[key] for key in ("effect", "color_mode", "rgb_color", "brightness")}
         )

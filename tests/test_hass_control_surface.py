@@ -156,12 +156,11 @@ async def test_zone_light_patches_the_live_zone(
         blocking=True,
     )
 
-    assert fake_daemon.zone_updates[-1] == {
-        "zone_id": PRIMARY_ZONE_ID,
-        "brightness": 0.502,
-    }
+    assert not fake_daemon.zone_updates
     assert fake_daemon.applied_effects[-1] == {
         "effect_id": "rainbow",
+        "brightness": 0.502,
+        "enabled": True,
         "controls": {},
         "zone": PRIMARY_ZONE_ID,
     }

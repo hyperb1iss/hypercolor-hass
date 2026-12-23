@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from hypercolor.models import LayerScope, ZoneResource
+
 from .models import ActiveEffect, control_scalar
 
 type RgbColor = tuple[int, int, int]
@@ -35,6 +37,24 @@ def solid_color(effect: ActiveEffect | None) -> RgbColor | None:
     if isinstance(pattern, str) and pattern.casefold() != _PLAIN_PATTERN:
         return None
     return linear_to_rgb(control_scalar(effect.control_value(SOLID_COLOR_CONTROL)))
+
+
+def zone_fill(zone: ZoneResource | None) -> RgbColor | None:
+    """Read a composed color fill, ignoring disabled layers and scoped overlays."""
+    if not zone:
+        return None
+    layers = [
+        layer
+        for layer in zone.layers
+        if layer.enabled is not False and not isinstance(layer.scope, LayerScope)
+    ]
+    if len(layers) != 1:
+        return None
+    source = layers[0].source.additional_properties
+    rgba = source.get("rgba")
+    if source.get("type") != "color_fill" or not isinstance(rgba, list) or len(rgba) != 4:
+        return None
+    return linear_to_rgb({"r": rgba[0], "g": rgba[1], "b": rgba[2]})
 
 
 def rgb_to_hex(rgb: RgbColor) -> str:

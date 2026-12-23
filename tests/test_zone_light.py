@@ -25,6 +25,11 @@ APPLY_PURPLE: ClientCall = (
     (SOLID_COLOR_ID,),
     {"controls": {"color": "#800080"}, "zone": PRIMARY_ZONE_ID},
 )
+APPLY_DIM_PURPLE: ClientCall = (
+    "apply_effect",
+    (SOLID_COLOR_ID,),
+    {**APPLY_PURPLE[2], "brightness": 0.502, "enabled": True},
+)
 APPLY_MAGENTA: ClientCall = (
     "apply_effect",
     (SOLID_COLOR_ID,),
@@ -120,8 +125,16 @@ async def zone_state(
             False,
             {"effect": "Rainbow", "brightness": 128},
             [
-                SET_HALF_BRIGHTNESS,
-                ("apply_effect", ("rainbow",), {"zone": PRIMARY_ZONE_ID}),
+                (
+                    "apply_effect",
+                    ("rainbow",),
+                    {
+                        "zone": PRIMARY_ZONE_ID,
+                        "controls": None,
+                        "brightness": 0.502,
+                        "enabled": True,
+                    },
+                ),
             ],
             id="effect-and-brightness-on-an-off-zone",
         ),
@@ -183,7 +196,7 @@ async def test_turn_on_sends_only_what_it_was_asked_for(
         pytest.param(
             "rainbow",
             {"rgb_color": PURPLE, "brightness": 128},
-            [SET_HALF_BRIGHTNESS, APPLY_PURPLE],
+            [APPLY_DIM_PURPLE],
             id="color-and-brightness",
         ),
         pytest.param(
@@ -192,7 +205,7 @@ async def test_turn_on_sends_only_what_it_was_asked_for(
         pytest.param(
             SOLID_COLOR_ID,
             {"rgb_color": PURPLE, "brightness": 128},
-            [SET_HALF_BRIGHTNESS, PATCH_PURPLE],
+            [APPLY_DIM_PURPLE],
             id="color-and-brightness-while-solid",
         ),
         pytest.param(
@@ -249,7 +262,7 @@ async def test_an_off_zone_comes_on_in_the_color_it_was_asked_for(
         assert calls == [APPLY_PURPLE]
     else:
         await _turn_on(hass, rgb_color=PURPLE, brightness=brightness)
-        assert calls == [SET_HALF_BRIGHTNESS, APPLY_PURPLE]
+        assert calls == [APPLY_DIM_PURPLE]
 
     zone = _zone_light(hass)
     assert zone.state == "on"
@@ -499,3 +512,14 @@ async def _turn_on(hass: HomeAssistant, **data: Any) -> None:
         {"entity_id": _zone_light(hass).entity_id, **data},
         blocking=True,
     )
+
+
+async def test_composed_color_fill_reads_back_srgb(zone_state: ZoneState) -> None:
+    layer = {
+        "id": PRIMARY_LAYER_ID,
+        "source": {"type": "color_fill", "rgba": [0.21586052, 0.0, 0.21586052, 1.0]},
+    }
+    zone = await zone_state([layer, _overlay(_solid(RED))])
+    assert zone.attributes["color_mode"] == "rgb"
+    assert zone.attributes["rgb_color"] == PURPLE
+    assert zone.attributes.get("effect") is None
